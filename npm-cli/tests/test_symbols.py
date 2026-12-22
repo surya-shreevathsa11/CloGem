@@ -13,7 +13,7 @@ def test_resolve_symbol_snippet(tmp_path: Path):
     target.write_text(
         "\n".join(
             [
-                "class StitchCliAdapter:",
+                "class SampleCliAdapter:",
                 "    def run(self):",
                 "        return 'ok'",
                 "",
@@ -28,7 +28,7 @@ def test_resolve_symbol_snippet(tmp_path: Path):
         str(repo),
         tag_records=[
             TagMatch(
-                name="StitchCliAdapter",
+                name="SampleCliAdapter",
                 path=str(target),
                 line=1,
                 kind="class",
@@ -36,9 +36,9 @@ def test_resolve_symbol_snippet(tmp_path: Path):
         ],
     )
 
-    res = idx.resolve_symbol_to_snippet("StitchCliAdapter", context_lines=2, max_chars=5000)
+    res = idx.resolve_symbol_to_snippet("SampleCliAdapter", context_lines=2, max_chars=5000)
     assert res is not None
-    assert "class StitchCliAdapter" in res.snippet
+    assert "class SampleCliAdapter" in res.snippet
     assert res.start_line <= 1 <= res.end_line
 
 
@@ -138,12 +138,12 @@ def test_symbols_fuzzy_search_finds_out_of_order_letters():
     idx = SymbolIndex(
         repo,
         tag_records=[
-            TagMatch(name="StitchCliAdapter", path="x.py", line=1, kind="class"),
+            TagMatch(name="SampleCliAdapter", path="x.py", line=1, kind="class"),
             TagMatch(name="Unrelated", path="y.py", line=1, kind="class"),
         ],
     )
 
     matches = idx.symbols_fuzzy_search("SCA", limit=5)
     assert matches
-    assert matches[0].name == "StitchCliAdapter"
+    assert matches[0].name == "SampleCliAdapter"
 

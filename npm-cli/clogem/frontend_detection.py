@@ -1,4 +1,4 @@
-"""Heuristic detection of UI-heavy / frontend-first tasks for the Stitch stage."""
+"""Heuristic detection of UI-heavy / frontend-first tasks."""
 
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ _INTENT = re.compile(
 
 def detect_frontend_task(text: str) -> bool:
     """
-    Return True when the task is likely a frontend-heavy deliverable suitable
-    for a Stitch-first workflow. Conservative: avoid API-only or CLI-only work.
+    Return True when the task is likely a UI deliverable (website, landing
+    page, dashboard, frontend). Conservative: avoid API-only or CLI-only work.
     """
     if not text or len(text.strip()) < 10:
         return False
@@ -71,14 +71,14 @@ def detect_frontend_task(text: str) -> bool:
     return False
 
 
-def detect_stitch_frontend_heavy_task(text: str) -> bool:
+def detect_frontend_heavy_task(text: str) -> bool:
     """
     Return True only when the user explicitly requests "frontend-heavy" work
     with known UI/JS/CSS toolchains (Tailwind, Three.js, GSAP, React, etc).
 
     This is intentionally more conservative than detect_frontend_task so that
-    generic "build a website / landing page" is handled by Codex, while Stitch
-    is invoked when the user mentions specific frontend-heavy frameworks.
+    the strict frontend rules apply only when the user names specific
+    frontend-heavy frameworks, not for every generic "build a website".
     """
     if not text or len(text.strip()) < 6:
         return False
@@ -97,18 +97,4 @@ def detect_stitch_frontend_heavy_task(text: str) -> bool:
     if re.search(r"\b(html\s*/\s*css|html\s*and\s*css|css\s*and\s*js|html\s*css\s*js|frontend\s*(app|ui))\b", t, re.I):
         return True
 
-    return False
-
-
-def should_skip_stitch_due_to_attachments(attach_block: str) -> bool:
-    """If @ mentions already include substantial HTML/CSS, skip redundant Stitch."""
-    if not attach_block or len(attach_block) < 200:
-        return False
-    lower = attach_block.lower()
-    if "<!doctype html" in lower or "<html" in lower:
-        return True
-    if attach_block.count("### ") >= 1 and (
-        ".html" in lower or ".css" in lower or "tailwind" in lower
-    ):
-        return True
     return False

@@ -8,44 +8,6 @@ class ConsoleLike(Protocol):
     def print(self, *args: Any, **kwargs: Any) -> None: ...
 
 
-TextFactory = Callable[[str], Any]
-
-
-@dataclass(frozen=True)
-class StitchStageRequest:
-    task_clean: str
-    task_raw: str
-    mode: str
-    session_directive: Optional[str]
-    stitch_feature_on: bool
-    stitch_website_rules: str
-    attach_block: str
-
-
-@dataclass(frozen=True)
-class StitchStageDeps:
-    read_task_line: Callable[[str], Any]
-    expand_at_mentions: Callable[[str], Tuple[str, str]]
-    looks_like_ui_content: Callable[[str], bool]
-
-
-@dataclass(frozen=True)
-class StitchStageUI:
-    trace_done: Callable[[str], None]
-    trace_doing: Callable[[str], None]
-    section_rule: Callable[[str], None]
-    console: ConsoleLike
-    text_factory: TextFactory
-    muted_style: str
-
-
-@dataclass(frozen=True)
-class StitchStageResult:
-    stitch_block: str
-    stitch_rules_extra: str
-    stitch_frontend_heavy: bool
-    frontend_detected: bool
-
 
 @dataclass
 class CommandContext:

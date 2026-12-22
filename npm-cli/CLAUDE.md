@@ -61,13 +61,9 @@ clogem/
 ├── llm_clients.py      # OpenAI + Google GenAI SDK wrappers
 ├── services/
 │   ├── routing.py      # /build runs the pipeline; other turns stay conversation
-│   ├── pipeline.py     # Build pipeline orchestration, Stitch, RAG
+│   ├── pipeline.py     # Build pipeline orchestration, frontend rules, RAG
 │   └── commands.py     # Slash command dispatch
-├── stitch/             # Google Stitch frontend integration
-│   ├── adapters.py     # CLI/HTTP/MCP/manual adapters
-│   ├── detection.py    # Frontend task detection heuristics
-│   ├── mcp_stdio.py    # MCP stdio client
-│   └── prompt_builder.py
+├── frontend_detection.py # Frontend task detection heuristics
 ├── graph.py            # Python AST import analysis for symbol deps
 ├── symbols.py          # ctags-based symbol resolution
 ├── repo_awareness.py   # Auto repo context for build prompts
@@ -235,7 +231,7 @@ Use the `/commit` command or the `git-commit-helper` agent for assisted commit m
 
 Use the clogem module name as scope:
 
-`cli`, `llm-clients`, `routing`, `pipeline`, `commands`, `stitch`, `graph`, `symbols`, `repo-awareness`, `vector-index`, `validation`, `mcp`, `command-policy`, `git-context`, `pdf-tools`, `task-intent`, `visual-review`, `write-safety`, `config`, `deps`
+`cli`, `llm-clients`, `routing`, `pipeline`, `commands`, `frontend`, `graph`, `symbols`, `repo-awareness`, `vector-index`, `validation`, `mcp`, `command-policy`, `git-context`, `pdf-tools`, `task-intent`, `visual-review`, `write-safety`, `config`, `deps`
 
 Multiple scopes: `feat(routing,pipeline): ...`
 Scope-agnostic: `docs: update README`

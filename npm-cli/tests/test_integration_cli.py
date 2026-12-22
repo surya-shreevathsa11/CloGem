@@ -114,7 +114,6 @@ def _run_cli_run_subcommand(
     env.pop("XAI_API_KEY", None)
     env.pop("ANTHROPIC_API_KEY", None)
     env["CLOGEM_AUTO_PERMISSIONS"] = "yes"
-    env["CLOGEM_STITCH"] = "0"
     env["CLOGEM_AUTO_REPO_CONTEXT"] = "0"
     env["CLOGEM_SYMBOL_INDEX"] = "0"
     env["CLOGEM_GIT_CONTEXT"] = "0"
@@ -160,7 +159,6 @@ def _run_cli(
     env.pop("ANTHROPIC_API_KEY", None)
     env["CLOGEM_AUTO_PERMISSIONS"] = "yes"
     env["CLOGEM_ALLOW_LOCAL_COMMANDS"] = "yes"
-    env["CLOGEM_STITCH"] = "0"
     env["CLOGEM_AUTO_REPO_CONTEXT"] = "0"
     env["CLOGEM_SYMBOL_INDEX"] = "0"
     env["CLOGEM_GIT_CONTEXT"] = "0"
@@ -209,6 +207,25 @@ def test_cli_build_pipeline_mocked(tmp_path: Path):
     assert "Review (Gemini)" in out
     assert "Summary (Gemini)" in out
     assert "Goodbye." in out
+
+
+def test_cli_frontend_build_goes_straight_to_pipeline(tmp_path: Path):
+    """A UI-heavy /build runs the normal pipeline and never stops to ask for a design export."""
+    repo_root = Path(__file__).resolve().parents[1]
+    bin_dir = tmp_path / "bin"
+    _write_fake_clis(bin_dir)
+
+    proc = _run_cli(
+        repo_root,
+        "/build a dashboard UI using Tailwind CSS\n/exit\n",
+        bin_dir,
+    )
+    out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    assert proc.returncode == 0
+    assert "stitch" not in out.lower()
+    assert "paste" not in out.lower()
+    assert "Initial output (Codex)" in out
+    assert "Summary (Gemini)" in out
 
 
 def test_cli_pdf_intent_does_not_trigger_build_pipeline(tmp_path: Path):

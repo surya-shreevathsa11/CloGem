@@ -72,8 +72,6 @@ async def async_main():
         ColorDepth = None  # type: ignore
 
     from clogem.session_journal import SessionJournal
-    from clogem.stitch import detect_stitch_frontend_heavy_task
-    from clogem.stitch.adapters import looks_like_ui_content
     from clogem.services.pdf_pipeline import PdfPipelineDeps, run_pdf_generation_pipeline, wants_pdf_handling
     from clogem.write_safety import apply_unified_diff_safely, plan_safe_writes
     from clogem.command_policy import ALLOWED_EXECUTABLES, validate_local_command_args
@@ -102,13 +100,8 @@ async def async_main():
         resolve_role_provider_map,
     )
     from clogem.services.commands import handle_pre_pipeline_command
-    from clogem.services.contracts import (
-        CommandContext,
-        StitchStageDeps,
-        StitchStageRequest,
-        StitchStageUI,
-    )
-    from clogem.services.pipeline import build_context_blocks, maybe_run_stitch_stage
+    from clogem.services.contracts import CommandContext
+    from clogem.services.pipeline import build_context_blocks, frontend_context_for_task
     from clogem.services.realtime_intent import (
         build_realtime_gemini_prompt,
         local_datetime_context_block,
@@ -180,13 +173,6 @@ async def async_main():
         help=(
             "Map a role to a provider; repeatable. Roles: orchestrator, planner, coder, reviewer, summariser. "
             "Providers: codex, gemini, claude, grok."
-        ),
-    )
-    _ap.add_argument(
-        "--no-stitch",
-        action="store_true",
-        help=(
-            "Disable the Google Stitch stage for UI-heavy tasks (see CLOGEM_STITCH env)."
         ),
     )
     _ap.add_argument(
@@ -306,11 +292,6 @@ async def async_main():
                 "Install the grok CLI or set XAI_API_KEY to plan with Grok.\n"
             )
             sys.stdout.flush()
-    stitch_feature_on = (not _args.no_stitch) and (
-        (os.environ.get("CLOGEM_STITCH") or "1").strip().lower()
-        not in ("0", "false", "no", "off", "disabled")
-    )
-
     validation_docker_requested = bool(_args.validation_docker) or settings.validation_docker
     require_docker_for_validation = settings.strict_sandbox
 
@@ -2278,7 +2259,7 @@ async def async_main():
             )
             draft_prompt = (
                 f"{context['mem_block']}{target_attach}{sub_auto_ctx}{sub_sym_ctx}"
-                f"{context['stitch_block']}{context['stitch_rules_extra']}{context['mode_hint']}{CODEX_RULES}{CODEX_PATCH_RULES}\n\n"
+                f"{context['frontend_rules']}{context['mode_hint']}{CODEX_RULES}{CODEX_PATCH_RULES}\n\n"
                 f"TASK:\n{sub_task.description}\n"
             )
             raw, derr, drc = await run_role(
@@ -2298,7 +2279,7 @@ async def async_main():
             if rrc != 0:
                 rev = f"(review unavailable: {(rerr or '')[:300]})"
             improve_prompt = f"""
-{context['mem_block']}{target_attach}{context['stitch_block']}{context['stitch_rules_extra']}{context['mode_hint']}{CODEX_RULES}{CODEX_PATCH_RULES}
+{context['mem_block']}{target_attach}{context['frontend_rules']}{context['mode_hint']}{CODEX_RULES}{CODEX_PATCH_RULES}
 
 TASK:
 {sub_task.description}
@@ -2370,45 +2351,6 @@ Return project edits as:
             trace_done("Visual review failed; continuing without image-based feedback.")
             return None
         return (vr.text or "").strip() or None
-
-    def runtime_stitch_capabilities_block() -> str:
-        """
-        Help the router/chat model answer correctly about Stitch availability.
-        Kept lightweight and derived from env vars + basic executables checks.
-        """
-        cli_cmd = (os.environ.get("CLOGEM_STITCH_CLI") or "").strip()
-        http_url = (os.environ.get("CLOGEM_STITCH_HTTP_URL") or "").strip()
-        mcp_raw = (os.environ.get("CLOGEM_STITCH_MCP") or "").strip().lower()
-
-        # Prefer calling the existing helper if available, but keep this robust.
-        try:
-            from clogem.stitch.mcp_stdio import stitch_mcp_enabled
-
-            mcp_enabled = stitch_mcp_enabled()
-        except Exception:
-            mcp_enabled = mcp_raw not in ("0", "false", "no", "off", "disabled", "")
-
-        cli_line = (
-            f"enabled (CLOGEM_STITCH_CLI={cli_cmd})"
-            if cli_cmd
-            else "not configured (CLOGEM_STITCH_CLI is unset)"
-        )
-        mcp_line = (
-            f"enabled (CLOGEM_STITCH_MCP={mcp_raw or 'default-on'})"
-            if mcp_enabled
-            else "disabled (CLOGEM_STITCH_MCP=0)"
-        )
-        http_line = (
-            "enabled (CLOGEM_STITCH_HTTP_URL is set)" if http_url else "not configured"
-        )
-
-        return (
-            "\n\n## Runtime Stitch capabilities (this session)\n"
-            f"- Stitch CLI adapter: {cli_line}\n"
-            f"- Stitch MCP adapter: {mcp_line}\n"
-            f"- Stitch HTTP adapter: {http_line}\n"
-            "- Stitch manual fallback: always available (export/paste)\n"
-        )
 
     def runtime_clogem_commands_capabilities_block() -> str:
         """
@@ -3160,10 +3102,10 @@ Return project edits as:
         GEMINI_RULES = f.read()
 
     try:
-        with open(os.path.join(AI_PATH, "STITCH_WEBSITE.md"), encoding="utf-8") as f:
-            STITCH_WEBSITE_RULES = f.read()
+        with open(os.path.join(AI_PATH, "FRONTEND.md"), encoding="utf-8") as f:
+            FRONTEND_RULES = f.read()
     except OSError:
-        STITCH_WEBSITE_RULES = ""
+        FRONTEND_RULES = ""
 
     from clogem.turn_trace import begin_turn as _begin_turn, end_turn as _end_turn, stage as _stage, write_last_turn as _write_last_turn
     from clogem.services.commands import handle_async_pipeline_command as _handle_async_commands
@@ -3673,8 +3615,7 @@ Return project edits as:
                     + ASK_MODE_PROMPT.replace("__MEMORY__", mem_ctx)
                     .replace(
                         "__CAPS__",
-                        runtime_stitch_capabilities_block()
-                        + runtime_clogem_commands_capabilities_block(),
+                        runtime_clogem_commands_capabilities_block(),
                     )
                     .replace("__TASK__", ask_task_body),
                     f"Orchestrator: {reply_label} reply...",
@@ -3719,34 +3660,12 @@ Return project edits as:
                 path_allowed_for_mention=_path_allowed_for_mention,
             )
 
-            stitch_ctx = await maybe_run_stitch_stage(
-                StitchStageRequest(
-                    task_clean=task_clean,
-                    task_raw=task,
-                    mode=mode,
-                    session_directive=session_directive,
-                    stitch_feature_on=stitch_feature_on,
-                    stitch_website_rules=STITCH_WEBSITE_RULES,
-                    attach_block=attach_block,
-                ),
-                StitchStageDeps(
-                    read_task_line=read_task_line,
-                    expand_at_mentions=expand_at_mentions,
-                    looks_like_ui_content=looks_like_ui_content,
-                ),
-                StitchStageUI(
-                    trace_done=trace_done,
-                    trace_doing=trace_doing,
-                    section_rule=section_rule,
-                    console=console,
-                    text_factory=Text,
-                    muted_style=MUTED,
-                ),
-            )
-            stitch_block = stitch_ctx.stitch_block
-            stitch_rules_extra = stitch_ctx.stitch_rules_extra
-            frontend_detected_for_turn = stitch_ctx.frontend_detected
-            stitch_heavy_for_turn = stitch_ctx.stitch_frontend_heavy
+            frontend_ctx = frontend_context_for_task(task_clean, FRONTEND_RULES)
+            frontend_rules = frontend_ctx.rules_block
+            frontend_detected_for_turn = frontend_ctx.frontend_detected
+            frontend_heavy_for_turn = frontend_ctx.frontend_heavy
+            if frontend_heavy_for_turn:
+                trace_done("Frontend-heavy task detected; applying the strict frontend rules.")
 
             if (
                 session_directive == "build"
@@ -3848,8 +3767,7 @@ Return project edits as:
                 team_context = {
                     "mem_block": mem_block,
                     "mode_hint": mode_hint,
-                    "stitch_block": stitch_block,
-                    "stitch_rules_extra": stitch_rules_extra,
+                    "frontend_rules": frontend_rules,
                 }
                 for st in architect_subtasks:
                     st.status = "queued"
@@ -3906,7 +3824,7 @@ Return project edits as:
                 planner_block = ""
                 plan_prompt = (
                     f"{mem_block}{attach_block}{auto_context_block}{symbol_dep_context_block}"
-                    f"{stitch_block}{stitch_rules_extra}{mode_hint}\n\n"
+                    f"{frontend_rules}{mode_hint}\n\n"
                     "Create a concise implementation plan for this task. "
                     "Focus on major files to edit, tests to add/update, and likely edge cases.\n\n"
                     f"TASK:\n{task_clean}\n"
@@ -3928,7 +3846,7 @@ Return project edits as:
                 with _stage("draft", provider=role_provider_map.get("coder", "codex")):
                     raw, draft_err, draft_rc = await run_role(
                         "coder",
-                        f"{_mcp_ctx_block}{_plan_ctx_block}{visual_spec_block}{mem_block}{attach_block}{auto_context_block}{symbol_dep_context_block}{stitch_block}{stitch_rules_extra}{mode_hint}{planner_block}{CODEX_RULES}{CODEX_PATCH_RULES}"
+                        f"{_mcp_ctx_block}{_plan_ctx_block}{visual_spec_block}{mem_block}{attach_block}{auto_context_block}{symbol_dep_context_block}{frontend_rules}{mode_hint}{planner_block}{CODEX_RULES}{CODEX_PATCH_RULES}"
                         f"{tdd_extra_hint}\n\nTASK:\n{task_clean}\n",
                         "Coder: drafting initial implementation...",
                         llm_timeout_sec=settings.build_timeout_sec,
@@ -4018,7 +3936,7 @@ Return project edits as:
 
                         # Ask Codex to fix the project so checks pass.
                         fix_prompt = f"""
-{mem_block}{attach_block}{stitch_block}{stitch_rules_extra}{mode_hint}{CODEX_RULES}{CODEX_PATCH_RULES}
+{mem_block}{attach_block}{frontend_rules}{mode_hint}{CODEX_RULES}{CODEX_PATCH_RULES}
 
 TASK:
 {task_clean}
@@ -4077,7 +3995,7 @@ Return project edits as:
                     "Files and any auto-runs are done; I'm asking Codex to fold this project into long-lived memory next."
                 )
 
-                run_visual = frontend_detected_for_turn or stitch_heavy_for_turn
+                run_visual = frontend_detected_for_turn or frontend_heavy_for_turn
                 if run_visual:
                     trace_doing(
                         "Running visual UI validation (screenshot + Gemini vision review)."
@@ -4092,7 +4010,7 @@ Return project edits as:
                             "Applying visual-review feedback with a final Codex fix pass."
                         )
                         visual_fix_prompt = f"""
-{mem_block}{attach_block}{stitch_block}{stitch_rules_extra}{mode_hint}{CODEX_RULES}{CODEX_PATCH_RULES}
+{mem_block}{attach_block}{frontend_rules}{mode_hint}{CODEX_RULES}{CODEX_PATCH_RULES}
 
 TASK:
 {task_clean}
@@ -4184,7 +4102,7 @@ Return project edits as:
                 logger.debug("Git context block generation failed", exc_info=True)
                 git_ctx_block = ""
             review_context = (
-                f"{mem_block}{attach_block}{stitch_block}{stitch_rules_extra}{mode_hint}{GEMINI_RULES}"
+                f"{mem_block}{attach_block}{frontend_rules}{mode_hint}{GEMINI_RULES}"
                 f"{git_ctx_block}"
             )
             review, gem_rev_err, gem_rev_rc = await run_role(
@@ -4227,7 +4145,7 @@ Return project edits as:
                 "I'm calling Codex again with the original code, Gemini's review, and the same generation rules so it can revise in place."
             )
             codex_improve_prompt = f"""
-{mem_block}{attach_block}{stitch_block}{stitch_rules_extra}{mode_hint}{CODEX_RULES}{CODEX_PATCH_RULES}
+{mem_block}{attach_block}{frontend_rules}{mode_hint}{CODEX_RULES}{CODEX_PATCH_RULES}
 
 You wrote:
 
@@ -4392,7 +4310,7 @@ Return ONLY code.
             summary, gem_sum_err, gem_sum_rc = await run_role(
                 "summariser",
                 f"""
-{mem_block}{attach_block}{stitch_block}{stitch_rules_extra}{mode_hint}{GEMINI_RULES}
+{mem_block}{attach_block}{frontend_rules}{mode_hint}{GEMINI_RULES}
 
 Compare and summarize improvements.
 

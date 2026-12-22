@@ -76,9 +76,6 @@ class Settings:
     symbol_dep_max_chars: int = 4000
     mcp_timeout_sec: int = 60
     mcp_plugins_json: str = ""
-    stitch_mcp: bool = True
-    stitch_mcp_cmd: str = "npx"
-    stitch_mcp_args: str = "-y stitch-mcp"
     stream_output: bool = True
     god_mode: bool = False
     debug: bool = False
@@ -202,11 +199,6 @@ class Settings:
                 os.environ.get("CLOGEM_MCP_TIMEOUT_SEC"), 60, minimum=1
             ),
             mcp_plugins_json=(os.environ.get("CLOGEM_MCP_PLUGINS_JSON") or "").strip(),
-            stitch_mcp=_as_bool(os.environ.get("CLOGEM_STITCH_MCP"), True),
-            stitch_mcp_cmd=(os.environ.get("CLOGEM_STITCH_MCP_CMD") or "npx").strip(),
-            stitch_mcp_args=(
-                os.environ.get("CLOGEM_STITCH_MCP_ARGS") or "-y stitch-mcp"
-            ).strip(),
             stream_output=_as_bool(os.environ.get("CLOGEM_STREAM_OUTPUT"), True),
             god_mode=_as_bool(os.environ.get("CLOGEM_GOD_MODE"), False),
             debug=_as_bool(

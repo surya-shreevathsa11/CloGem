@@ -1,10 +1,10 @@
-# STITCH / WEBSITE / FRONTEND TASKS (STRICT)
+# WEBSITE / FRONTEND TASKS (STRICT)
 
-These rules apply when Clogem is refining **UI-heavy** work (websites, landing pages, dashboards, HTML/CSS/JS frontends), especially after **Google Stitch** output or user-provided markup.
+These rules apply when Clogem is refining **UI-heavy** work (websites, landing pages, dashboards, HTML/CSS/JS frontends), especially when the user provides existing markup or CSS.
 
 ## Non-negotiables
 
-- **Preserve intent**: Do not throw away layout, hierarchy, or component structure from the Stitch/UI source unless a review item explicitly requires it. Prefer **surgical** edits over wholesale redesign.
+- **Preserve intent**: Do not throw away layout, hierarchy, or component structure from the provided UI source unless a review item explicitly requires it. Prefer **surgical** edits over wholesale redesign.
 - **Production tone**: Avoid “toy” demos, placeholder lorem spam, or generic template aesthetics unless the task explicitly asks for a placeholder. If copy is unknown, use **concise, realistic** placeholder text (not repetitive Latin).
 - **Semantic HTML**: Use landmarks (`header`, `nav`, `main`, `footer`, `section`) and heading levels that reflect outline order (`h1` → `h2` → `h3`).
 - **Accessibility**: Every interactive control must be keyboard reachable with a visible `:focus` style. Do not remove focus outlines without replacing them. Prefer `button` for actions; use `a` for navigation. Associate `label` with inputs; describe errors in text (not color alone).
@@ -29,4 +29,4 @@ These rules apply when Clogem is refining **UI-heavy** work (websites, landing p
 ## Output expectations (Codex)
 
 - Return **only** code as per CODEX.md unless multi-file `FILE:` layout is required.
-- When improving Stitch output, **start from the provided markup/CSS** and patch forward.
+- When the user provides markup or CSS, **start from it** and patch forward.
