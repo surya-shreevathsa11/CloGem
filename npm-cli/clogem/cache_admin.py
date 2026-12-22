@@ -111,6 +111,10 @@ def _is_within(path: _PathLike, roots: Iterable[_PathLike]) -> bool:
     return False
 
 
+def _via_symlinked_clogem(name: str, repo_root: _PathLike) -> bool:
+    return name == "logs" and os.path.islink(os.path.join(os.fspath(repo_root), ".clogem"))
+
+
 def _walk_size(path: Path) -> Tuple[int, float]:
     """Total bytes and newest mtime under path, without following symlinks, bounded."""
     total = 0
@@ -171,10 +175,13 @@ def cache_status(repo_root: _PathLike) -> List[StoreInfo]:
         exists = os.path.lexists(path)
         size = 0
         newest = 0.0
-        if exists:
+        linked = _via_symlinked_clogem(name, repo_root)
+        if exists and not linked:
             size, newest = _walk_size(path)
         if not exists:
             detail = ""
+        elif linked:
+            detail = "symlink"
         elif name == "history":
             n = _count_records(path)
             detail = f"{n} record{'s' if n != 1 else ''}"
@@ -281,6 +288,15 @@ def cache_clear(
                 say(f"{name}: nothing to clear ({path})")
                 continue
             try:
+                if name == "logs" and (
+                    _via_symlinked_clogem(name, repo_root)
+                    or os.path.realpath(path)
+                    != os.path.join(os.path.realpath(os.fspath(repo_root)), ".clogem", "logs")
+                    and not path.is_symlink()
+                ):
+                    say(f"{name}: refusing to clear {path}: .clogem is a symlink.")
+                    failed = True
+                    continue
                 if not _is_within(path, roots):
                     say(f"{name}: refusing to delete {path}: it resolves outside Clogem's data folders.")
                     failed = True

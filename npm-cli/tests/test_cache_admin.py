@@ -197,6 +197,40 @@ def test_symlinked_logs_dir_outside_is_refused(env, tmp_path):
     assert (victim / "keep.txt").exists()
 
 
+def _symlink_clogem(env, tmp_path):
+    x = tmp_path / "X"
+    (x / "logs").mkdir(parents=True)
+    (x / "logs" / "keep.txt").write_text("keep", encoding="utf-8")
+    os.symlink(x, env["repo"] / ".clogem")
+    return x
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
+@pytest.mark.parametrize("target", ["logs", "all"])
+def test_symlinked_clogem_dir_is_refused(env, tmp_path, target):
+    x = _symlink_clogem(env, tmp_path)
+    rc, out = _clear([target], env)
+    assert rc == 1
+    assert "symlink" in out
+    assert (x / "logs" / "keep.txt").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
+def test_status_with_symlinked_clogem_does_not_raise(env, tmp_path):
+    _symlink_clogem(env, tmp_path)
+    infos = {i.name: i for i in cache_status(env["repo"])}
+    assert infos["logs"].exists
+    assert "symlink" in infos["logs"].detail
+
+
+def test_normal_logs_clear_keeps_gitignore(env):
+    p = _populate(env)
+    rc, _ = _clear(["logs"], env)
+    assert rc == 0
+    assert list(p["logs"].iterdir()) == []
+    assert (env["repo"] / ".clogem" / ".gitignore").exists()
+
+
 def test_failure_reported_and_continues(env, monkeypatch):
     p = _populate(env)
     real = cache_admin._delete_path
