@@ -368,7 +368,10 @@ async def async_main():
     except ValueError as _ws_err:
         console.print(Text(str(_ws_err), style=LOG_ERR))
         raise SystemExit(2)
-    console.print(Text(workspace.describe(), style=LOG_WARN if workspace.kind == "restricted" else MUTED))
+    console.print(
+        Text(workspace.describe(), style=LOG_WARN if workspace.kind == "restricted" else MUTED),
+        soft_wrap=True,
+    )
     workspace_restricted = workspace.kind == "restricted"
     write_approval_state: dict = {}
 
@@ -3410,7 +3413,8 @@ Return project edits as:
                             "is unavailable. Start Clogem from a project folder or pass "
                             "--workspace PATH.",
                             style=LOG_WARN,
-                        )
+                        ),
+                        soft_wrap=True,
                     )
                     if _single_run_mode:
                         break

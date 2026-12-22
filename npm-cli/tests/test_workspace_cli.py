@@ -49,7 +49,9 @@ def _bin(tmp_path: Path) -> Path:
 
 
 def _out(proc) -> str:
-    return (proc.stdout or "") + "\n" + (proc.stderr or "")
+    # Collapse whitespace so assertions do not depend on where the console wraps lines
+    # (the width of a non-terminal console is fixed, but temp paths differ per machine).
+    return " ".join(((proc.stdout or "") + "\n" + (proc.stderr or "")).split())
 
 
 def _run_top(cwd: Path, flags: list[str], task: str, bin_dir: Path, env_extra: dict[str, str]):
