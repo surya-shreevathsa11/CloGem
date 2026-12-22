@@ -106,3 +106,29 @@ def test_dependency_expansion_does_not_follow_escaping_symlink(tmp_path: Path):
     (repo / "a.py").write_text("import evil\n")
     closure = expand_dependency_closure([str(repo / "a.py")], str(repo))
     assert [os.path.basename(p) for p in closure] == ["a.py"]
+
+
+def test_iter_source_files_honours_clogemignore_and_gitignore(tmp_path: Path):
+    from clogem.context.repo_awareness import iter_source_files
+
+    (tmp_path / ".clogemignore").write_text("gen/\n*.snap.json\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("local_only.py\n", encoding="utf-8")
+    (tmp_path / "gen").mkdir()
+    (tmp_path / "gen" / "g.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "a.snap.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "local_only.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "keep.py").write_text("x = 1\n", encoding="utf-8")
+    got = {os.path.relpath(p, tmp_path) for p in iter_source_files(str(tmp_path))}
+    assert got == {"keep.py"}
+
+
+def test_repo_context_never_includes_ignored_or_sensitive(tmp_path: Path):
+    from clogem.context.repo_awareness import iter_source_files
+
+    (tmp_path / ".clogemignore").write_text("private/\n", encoding="utf-8")
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private" / "p.py").write_text("PRIVATE_MARK = 1\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("API=1\n", encoding="utf-8")
+    (tmp_path / "ok.py").write_text("ok = 1\n", encoding="utf-8")
+    names = {Path(p).name for p in iter_source_files(str(tmp_path))}
+    assert names == {"ok.py"}

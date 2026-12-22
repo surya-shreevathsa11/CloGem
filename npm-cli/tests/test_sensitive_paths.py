@@ -91,3 +91,21 @@ def test_is_within_repo_and_safe_source_file(tmp_path):
     assert is_safe_source_file(str(repo / "src" / "ok.py"), str(repo))
     assert not is_safe_source_file(str(repo / "src" / "creds.json"), str(repo))
     assert not is_safe_source_file(str(repo / "src" / "inlink.py"), str(repo))
+
+
+@_skip_win
+def test_safe_source_file_rejects_symlinked_dir_component_inside_workspace(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "config").write_text("[core]\n")
+    (repo / "docs").symlink_to(repo / ".git")
+    assert not is_safe_source_file(str(repo / "docs" / "config"), str(repo))
+
+
+@_skip_win
+def test_safe_source_file_ok_when_root_itself_is_reached_via_symlink(tmp_path):
+    real = tmp_path / "real"
+    (real / "src").mkdir(parents=True)
+    (real / "src" / "a.py").write_text("x\n")
+    (tmp_path / "alias").symlink_to(real)
+    assert is_safe_source_file(str(tmp_path / "alias" / "src" / "a.py"), str(tmp_path / "alias"))

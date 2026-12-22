@@ -9,10 +9,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from clogem.core.filelock import FileLock
 from clogem.core.paths import ensure_private_dir, repo_state_dir
+from clogem.context.ignore import iter_workspace_files
 from clogem.context.sensitive_paths import (
     EXCLUDED_DIR_NAMES,
-    is_safe_source_file,
-    is_sensitive_relpath,
     is_within_repo,
 )
 
@@ -123,24 +122,12 @@ def _iter_source_files(
     max_bytes_per_file: int = 300_000,
 ) -> Iterable[str]:
     exclude = set(exclude_dirs or ()) | set(EXCLUDED_DIR_NAMES)
-    include = set(e.lower() for e in include_exts)
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = sorted(d for d in dirs if d not in exclude)
-        for name in sorted(files):
-            ext = os.path.splitext(name)[1].lower()
-            if ext not in include:
-                continue
-            fp = os.path.join(root, name)
-            if is_sensitive_relpath(os.path.relpath(fp, repo_root)):
-                continue
-            if not is_safe_source_file(fp, repo_root):
-                continue
-            try:
-                if os.path.getsize(fp) > max_bytes_per_file:
-                    continue
-            except OSError:
-                continue
-            yield fp
+    yield from iter_workspace_files(
+        repo_root,
+        include_exts=include_exts,
+        exclude_dir_names=exclude,
+        max_bytes_per_file=max_bytes_per_file,
+    )
 
 
 @dataclass(frozen=True)
