@@ -10,6 +10,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from clogem.core.filelock import FileLock
 from clogem.core.paths import ensure_private_dir, repo_state_dir
 from clogem.context.ignore import iter_workspace_files
+from clogem.core.redact import redact_text
 from clogem.context.sensitive_paths import (
     EXCLUDED_DIR_NAMES,
     is_within_repo,
@@ -317,6 +318,7 @@ class VectorIndex:
             )
             if not text.strip():
                 continue
+            text = redact_text(text)  # an index on disk must not hold keys found in source
             for ci, chunk in enumerate(
                 _chunk_text(text, max_chars=self.config.max_chunk_chars)
             ):

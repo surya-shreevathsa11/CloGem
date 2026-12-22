@@ -7,6 +7,8 @@ import subprocess
 import json
 from typing import Optional, Tuple
 
+from clogem.core.redact import redact_text
+
 from clogem.services.contracts import CommandContext
 
 
@@ -237,7 +239,9 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             console.print()
             return True, False
         try:
-            payload = settings.as_dict() if hasattr(settings, "as_dict") else dict(settings)
+            from clogem.core.redact import safe_settings_dict
+
+            payload = safe_settings_dict(settings)
         except Exception:
             payload = {"error": "Could not serialize settings"}
         sources = getattr(ctx, "config_sources", None) or []
@@ -421,6 +425,10 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
 
     _first_tok = task.strip().split(None, 1)[0] if task.strip() else ""
 
+    if _first_tok == "/memory" and ctx.memory_handler is not None:
+        ctx.memory_handler(task)
+        return True, False
+
     if _first_tok == "/test":
         cmd = ctx._select_test_cmd()
         console.print()
@@ -435,7 +443,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         if out.strip():
             console.print(out.strip())
         if rc != 0 and (err or "").strip():
-            console.print(Text(err.strip()[:2000], style=LOG_WARN))
+            console.print(Text(redact_text(err.strip())[:2000], style=LOG_WARN))
         return True, False
 
     if _first_tok == "/lint":
@@ -452,7 +460,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         if out.strip():
             console.print(out.strip())
         if rc != 0 and (err or "").strip():
-            console.print(Text(err.strip()[:2000], style=LOG_WARN))
+            console.print(Text(redact_text(err.strip())[:2000], style=LOG_WARN))
         return True, False
 
     if _first_tok == "/run":
@@ -466,7 +474,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         if out.strip():
             console.print(out.strip())
         if (err or "").strip():
-            console.print(Text((err or "").strip()[:2000], style=LOG_WARN))
+            console.print(Text(redact_text((err or "").strip())[:2000], style=LOG_WARN))
         console.print()
         return True, False
 
@@ -536,7 +544,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         else:
             console.print(Text("Git clone failed.", style=LOG_ERR))
             if (proc.stderr or "").strip():
-                clip = (proc.stderr or "").strip()[:1200]
+                clip = redact_text((proc.stderr or "").strip())[:1200]
                 if len((proc.stderr or "").strip()) > 1200:
                     clip += "..."
                 console.print(Text(clip, style=LOG_WARN))
@@ -760,7 +768,7 @@ async def handle_async_pipeline_command(
         console.print()
         console.print(out.strip() or "(no diff)")
         if rc != 0 and (err or "").strip():
-            console.print(Text((err or "").strip()[:1200], style=LOG_WARN))
+            console.print(Text(redact_text((err or "").strip())[:1200], style=LOG_WARN))
         console.print()
         return True, False
 
