@@ -232,7 +232,37 @@ async def async_main():
         help="gemini, claude, grok, or openai. Omit to list which keys are saved.",
     )
 
+    _cache_sp = _subparsers.add_parser(
+        "cache",
+        help="Show or clear Clogem's stored data (indexes, logs, history, memory).",
+    )
+    _cache_sub = _cache_sp.add_subparsers(dest="cache_action")
+    _cache_sub.required = True
+    _cache_sub.add_parser("status", help="List each store with its size and location.")
+    _cache_clear_sp = _cache_sub.add_parser("clear", help="Delete one or more stores.")
+    _cache_clear_sp.add_argument(
+        "targets",
+        nargs="+",
+        metavar="TARGET",
+        help="vector, symbols, logs, history, memory, model, or all (vector+symbols+logs).",
+    )
+    _cache_clear_sp.add_argument("--yes", action="store_true", help="Do not ask for confirmation.")
+    _cache_clear_sp.add_argument(
+        "--all-repos", action="store_true", help="Apply vector/symbols to every repository."
+    )
+
     _args = _ap.parse_args()
+    if getattr(_args, "subcommand", None) == "cache":
+        from clogem.cache_admin import run_cache
+
+        raise SystemExit(
+            run_cache(
+                _args.cache_action,
+                getattr(_args, "targets", []),
+                assume_yes=bool(getattr(_args, "yes", False)),
+                all_repos=bool(getattr(_args, "all_repos", False)),
+            )
+        )
     if getattr(_args, "subcommand", None) == "setup":
         from clogem.services.setup_wizard import run_setup
 
@@ -319,6 +349,11 @@ async def async_main():
 
     console = Console()
 
+    from clogem.config_loader import config_problem_lines as _config_problem_lines
+
+    for _problem in _config_problem_lines(os.getcwd()):
+        console.print(Text(_problem, style=LOG_WARN))
+
     if settings.god_mode:
         console.print()
         console.print(Text("  god mode", style="#c47a6e"), end="")
@@ -331,19 +366,6 @@ async def async_main():
     if getattr(_args, "subcommand", None) == "run":
         session.run_auto_yes = getattr(_args, "yes", False)
         session.linked_issue = getattr(_args, "issue", None)
-
-    # Background vector index warmup
-    if settings.vector_rag:
-        try:
-            from clogem.vector_index import warm_vector_index as _warm_vector_index
-            threading.Thread(
-                target=_warm_vector_index,
-                args=(ROOT,),
-                kwargs={"rebuild": settings.vector_rebuild},
-                daemon=True,
-            ).start()
-        except Exception:
-            pass
 
     # Best-effort token totals per provider (parsed from CLI output when present).
     session_tokens = {"codex": 0, "gemini": 0, "claude": 0, "grok": 0}
@@ -367,12 +389,22 @@ async def async_main():
 
     ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     AI_PATH = os.path.join(ROOT, ".ai")
-    MEMORY_PATH = os.path.join(ROOT, "memory.json")
+    from clogem.paths import ensure_private_dir, state_dir as _state_dir
+    from clogem.state_migration import migrate_legacy_state
+
+    _state = _state_dir()
+    ensure_private_dir(_state)
+    _legacy_dir = os.environ.get("CLOGEM_LEGACY_STATE_DIR", ROOT)
+    if _legacy_dir:
+        migrate_legacy_state(_legacy_dir, _state)
+    MEMORY_PATH = os.path.join(str(_state), "memory.json")
 
     memory_store = MemoryStore(MEMORY_PATH)
 
     # Session journal — records tasks and written files for /resume
-    _journal = SessionJournal(ROOT)
+    _journal = SessionJournal(
+        ROOT, path=os.path.join(str(_state), "session-history.jsonl")
+    )
     _journal.begin_session()
     _resume_context: Optional[str] = None  # set by /resume or `clogem resume`
 
@@ -423,7 +455,7 @@ async def async_main():
 
     def _mention_roots_list() -> List[str]:
         roots: List[str] = []
-        for r in (ROOT, os.getcwd()):
+        for r in (os.getcwd(),):
             try:
                 rp = os.path.realpath(r)
                 if os.path.isfile(rp):
@@ -474,7 +506,6 @@ async def async_main():
             wd = os.environ.get("CLOGEM_CODEX_WORKDIR", "").strip()
             if wd:
                 candidates.append(os.path.join(wd, rel))
-            candidates.append(os.path.join(ROOT, rel))
         for c in candidates:
             try:
                 if os.path.lexists(c):
@@ -604,7 +635,12 @@ async def async_main():
             os.environ.get("CLOGEM_SYMBOL_INDEX", "1").strip().lower()
             not in ("0", "false", "no", "off", "disabled")
         )
-        symbol_index_cache = getattr(expand_at_mentions, "_symbol_index_cache", None)
+        symbol_note = ""
+        symbol_note_added = False
+        symbol_index_caches = getattr(expand_at_mentions, "_symbol_index_cache", None)
+        if not isinstance(symbol_index_caches, dict):
+            symbol_index_caches = {}
+            setattr(expand_at_mentions, "_symbol_index_cache", symbol_index_caches)
         for rel in paths_order:
             if rel in seen:
                 continue
@@ -618,19 +654,20 @@ async def async_main():
                     try:
                         from clogem.symbols import SymbolIndex
 
-                        if symbol_index_cache is None:
-                            symbol_index_cache = SymbolIndex(_repo_root())
-                            setattr(
-                                expand_at_mentions,
-                                "_symbol_index_cache",
-                                symbol_index_cache,
-                            )
-                        res = symbol_index_cache.resolve_symbol_to_snippet(
+                        sym_root = os.path.realpath(_repo_root())
+                        symbol_index = symbol_index_caches.get(sym_root)
+                        if symbol_index is None:
+                            symbol_index = SymbolIndex(_repo_root())
+                            symbol_index_caches[sym_root] = symbol_index
+                        from clogem.symbols import symbol_lookup_note
+
+                        symbol_note = symbol_lookup_note(symbol_index)
+                        res = symbol_index.resolve_symbol_to_snippet(
                             rel, context_lines=20, max_chars=max_b
                         )
                         if res and _path_allowed_for_mention(res.tag.path, roots):
                             try:
-                                label = os.path.relpath(res.tag.path, ROOT)
+                                label = os.path.relpath(res.tag.path, _repo_root())
                             except ValueError:
                                 label = res.tag.path
                             block = (
@@ -651,10 +688,13 @@ async def async_main():
                     f"### @{rel}\nNot found or not allowed (paths must stay under the project, "
                     f"current working directory, or CLOGEM_CODEX_WORKDIR).\n\n"
                 )
+                if symbol_note and not symbol_note_added:
+                    chunks[-1] += f"{symbol_note}\n\n"
+                    symbol_note_added = True
                 total += len(chunks[-1])
                 continue
             try:
-                label = os.path.relpath(abs_p, ROOT)
+                label = os.path.relpath(abs_p, _repo_root())
             except ValueError:
                 label = abs_p
             if os.path.isfile(abs_p):
@@ -2312,7 +2352,16 @@ Return project edits as:
         )
         if not enabled:
             return None
-        screenshot_path = os.path.join(ROOT, ".clogem_visual_review.png")
+        import tempfile
+
+        _shot_dir = tempfile.mkdtemp(prefix="clogem-visual-")
+        screenshot_path = os.path.join(_shot_dir, "visual_review.png")
+        try:
+            return await _run_visual_review_capture(task_text, screenshot_path)
+        finally:
+            shutil.rmtree(_shot_dir, ignore_errors=True)
+
+    async def _run_visual_review_capture(task_text: str, screenshot_path: str) -> Optional[str]:
         ok, err = capture_frontend_screenshot(_repo_root(), screenshot_path)
         if not ok:
             trace_done(f"Visual review skipped: {err}")
@@ -2662,7 +2711,7 @@ Return project edits as:
                                 text = '"' + sym + '"' if quoted else sym
                                 disp = "SYM " + sym
                                 try:
-                                    relp = os.path.relpath(tag.path, ROOT)
+                                    relp = os.path.relpath(tag.path, _repo_root())
                                 except ValueError:
                                     relp = tag.path
                                 kind = (tag.kind or "symbol").strip() or "symbol"
@@ -3225,6 +3274,28 @@ Return project edits as:
     first_turn = True
     _turn_started = False
 
+    # Background vector index warmup (only for a real project root)
+    if settings.vector_rag:
+        try:
+            from clogem.vector_index import warm_vector_index as _warm_vector_index
+            from clogem.workspace import is_plausible_project_root
+
+            _warm_root = _repo_root()
+            if is_plausible_project_root(_warm_root):
+                threading.Thread(
+                    target=_warm_vector_index,
+                    args=(_warm_root,),
+                    kwargs={
+                        "rebuild": settings.vector_rebuild,
+                        "allow_download": settings.vector_allow_download,
+                    },
+                    daemon=True,
+                ).start()
+            else:
+                logger.debug("Vector warm-up skipped: %s is not a project root", _warm_root)
+        except Exception:
+            logger.debug("Vector warm-up could not start", exc_info=True)
+
     while True:
         _turn_started = False
         try:
@@ -3716,7 +3787,7 @@ Return project edits as:
                         )
                     if vr.returncode == 0 and (vr.text or "").strip():
                         try:
-                            rel_img = os.path.relpath(img, ROOT).replace("\\", "/")
+                            rel_img = os.path.relpath(img, _repo_root()).replace("\\", "/")
                         except ValueError:
                             rel_img = img
                         vs_parts.append(f"### {rel_img}\n{(vr.text or '').strip()}")

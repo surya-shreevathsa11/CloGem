@@ -18,6 +18,7 @@ def test_vector_manifest_detects_changes(tmp_path: Path):
     assert idx._index_is_stale() is True
 
     cur = idx._current_manifest()
+    assert set(cur["a.py"]) == {"h", "m", "s"}
     idx._save_manifest(cur)
     assert idx._index_is_stale() is False
 
@@ -30,10 +31,15 @@ def test_vector_manifest_roundtrip(tmp_path: Path):
     repo.mkdir()
     cfg = VectorIndexConfig(enabled=True, index_dir=str(repo / ".vec"))
     idx = VectorIndex(str(repo), cfg)
-    data = {"x.py": "abc"}
+    data = {"x.py": {"h": "abc", "m": 1, "s": 2}}
     idx._save_manifest(data)
     got = idx._load_manifest()
-    assert got == data
+    assert got["files"] == data
+    assert got["schema"] == 2
+    assert got["model"] == cfg.model_name
+    assert idx._load_manifest() is not None
+    (repo / ".vec" / "manifest.json").write_text("nope")
+    assert idx._load_manifest() is None
 
 
 def test_build_or_load_skips_stale_check_within_throttle_window(tmp_path: Path, monkeypatch):
@@ -44,21 +50,18 @@ def test_build_or_load_skips_stale_check_within_throttle_window(tmp_path: Path, 
 
     calls = {"stale": 0, "open": 0}
     monkeypatch.setattr(idx, "is_available", lambda: True)
+    monkeypatch.setattr(idx, "_model_cached", lambda: True)
 
-    def fake_stale():
+    def fake_refresh():
         calls["stale"] += 1
+        calls["open"] += 1
+        idx._cached_table = {"name": "code_chunks"}
+        idx._last_refresh_check_at = __import__("clogem.vector_index", fromlist=["time"]).time.monotonic()
         return False
-
-    class FakeConn:
-        def open_table(self, _name):
-            calls["open"] += 1
-            return {"name": "code_chunks"}
 
     t = {"now": 100.0}
     monkeypatch.setattr("clogem.vector_index.time.monotonic", lambda: t["now"])
-    monkeypatch.setattr(idx, "_index_is_stale", fake_stale)
-    monkeypatch.setattr(idx, "_connect", lambda: FakeConn())
-    monkeypatch.setitem(__import__("sys").modules, "lancedb", types.SimpleNamespace())
+    monkeypatch.setattr(idx, "refresh", fake_refresh)
 
     first = idx.build_or_load()
     second = idx.build_or_load()
@@ -79,16 +82,16 @@ def test_build_or_load_reuses_cached_table(tmp_path: Path, monkeypatch):
     idx = VectorIndex(str(repo), cfg)
 
     monkeypatch.setattr(idx, "is_available", lambda: True)
-    monkeypatch.setattr(idx, "_index_is_stale", lambda: False)
+    monkeypatch.setattr(idx, "_model_cached", lambda: True)
     opens = {"count": 0}
 
-    class FakeConn:
-        def open_table(self, _name):
-            opens["count"] += 1
-            return {"name": "code_chunks"}
+    def fake_refresh():
+        opens["count"] += 1
+        idx._cached_table = {"name": "code_chunks"}
+        idx._last_refresh_check_at = __import__("clogem.vector_index", fromlist=["time"]).time.monotonic()
+        return False
 
-    monkeypatch.setattr(idx, "_connect", lambda: FakeConn())
-    monkeypatch.setitem(__import__("sys").modules, "lancedb", types.SimpleNamespace())
+    monkeypatch.setattr(idx, "refresh", fake_refresh)
 
     first = idx.build_or_load()
     second = idx.build_or_load()

@@ -65,6 +65,7 @@ class Settings:
     auto_repo_context_max_depth: int = 2
     vector_rag: bool = False
     vector_rebuild: bool = False
+    vector_allow_download: bool = False
     vector_top_k: int = 8
     vector_chunk_chars: int = 2500
     sym_rag: bool = True
@@ -174,6 +175,9 @@ class Settings:
             ),
             vector_rag=_as_bool(os.environ.get("CLOGEM_VECTOR_RAG"), False),
             vector_rebuild=_as_bool(os.environ.get("CLOGEM_VECTOR_REBUILD"), False),
+            vector_allow_download=_as_bool(
+                os.environ.get("CLOGEM_VECTOR_ALLOW_DOWNLOAD"), False
+            ),
             vector_top_k=_as_int(os.environ.get("CLOGEM_VECTOR_TOP_K"), 8, minimum=1),
             vector_chunk_chars=_as_int(
                 os.environ.get("CLOGEM_VECTOR_CHUNK_CHARS"), 2500, minimum=500

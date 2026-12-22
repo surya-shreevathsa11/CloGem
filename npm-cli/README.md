@@ -116,7 +116,7 @@ Clogem is optimized for engineering quality on larger tasks by adding review and
 ### 4) Persistent Context + Managed Memory
 
 - **Standalone:** strong session context, but long-term project decisions are easy to lose across runs.
-- **Clogem:** persists stack/constraints/decisions in `memory.json`, with pruning/summarization to keep context focused instead of unbounded growth.
+- **Clogem:** persists stack/constraints/decisions in `memory.json` (in the Clogem state folder, see [Where Clogem keeps your data](#where-clogem-keeps-your-data)), with pruning/summarization to keep context focused instead of unbounded growth.
 
 ### 5) Self-Correcting Validation Loop
 
@@ -216,6 +216,35 @@ When a new version is published, update from the terminal. This replaces the ins
 ```bash
 clogem update
 ```
+
+## Where Clogem keeps your data
+
+Clogem keeps your memory and history **outside** the app folder, so `clogem update` and reinstalls never delete them.
+
+| What | Where (Linux; macOS uses `~/Library/Application Support/clogem`) |
+|---|---|
+| App code and private Python environment | `~/.local/share/clogem/app` and `~/.local/share/clogem/venv` (replaced on update) |
+| Memory and session history (`/resume`) | `~/.local/share/clogem/state/` |
+| Search indexes (vector index, symbol index) for each repo | `~/.local/share/clogem/state/repos/<id>/` |
+| Plan and last-turn trace | `.clogem/` in your project. Clogem adds a `.clogem/.gitignore`, so these never show up in `git status` |
+| Your settings | `~/.config/clogem/config.toml` and `.clogem.toml` in the repo |
+
+Set `CLOGEM_HOME` to move the whole data folder (app, environment and state).
+
+See what is stored and how big it is, or clear a store:
+
+```bash
+clogem cache status
+clogem cache clear vector symbols     # rebuildable indexes
+clogem cache clear all                # indexes and logs only (never memory or history)
+clogem cache clear history --yes      # history, memory and model must be named, and cannot be recovered
+```
+
+Memory, history and the downloaded embedding model are never cleared by `all`. Clearing a repo's indexes needs `--all-repos` to cover every repo. The session history keeps 90 days and 5 MB by default (`CLOGEM_JOURNAL_MAX_DAYS`, `CLOGEM_JOURNAL_MAX_BYTES`), and the last 20 turn traces are kept in `.clogem/logs/turns/` (`CLOGEM_LOG_KEEP_TURNS`).
+
+Anything saved to history or a trace is passed through a redaction step first, so common API key formats, bearer tokens and `Authorization` headers are replaced with `[REDACTED:...]`. This applies to stored copies only; it does not change what is sent to a model.
+
+**Upgrading from 0.1.9:** older versions kept `memory.json` and the history inside the app folder. The first start after upgrading moves them to the state folder. If you update with `clogem update` from 0.1.9, the old launcher deletes the app folder before the new one can save it, so for that one upgrade use `npm install -g @shywolf/clogem@latest` instead, then start `clogem`. (Back up `~/.local/share/clogem/app/memory.json` first if it matters.)
 
 ## Full installation from a git clone (end-to-end)
 
@@ -574,7 +603,7 @@ pipx install -e . --force --python "$(command -v python3.12)"
 clogem
 ```
 
-On first launch, Clogem creates **`memory.json`** in the project (git-ignored) for saved stack notes and context.
+On first launch, Clogem creates **`memory.json`** in its state folder (see [Where Clogem keeps your data](#where-clogem-keeps-your-data)), not in your project.
 
 ### 4. Update after `git pull`
 
@@ -806,6 +835,8 @@ Uses the same pipeline as the REPL. `--yes` skips confirmation on `/commit`-styl
 
 `~/.config/clogem/config.toml` or `.clogem.toml` in the repo. Profiles: `fast`, `thorough`, `default`. Env vars still override.
 
+On Python 3.10 the `tomli` package is installed automatically so these files work on every supported Python. If a config file cannot be read or is not valid TOML, Clogem prints a `Config problem:` line at start and lists it under `/config`; the other config files still apply. Messages show the file and the line number, never the file contents.
+
 ---
 
 ## Automated Validation Loop (Execution):
@@ -868,7 +899,7 @@ In your task text you can reference paths so their contents are included in the 
 
 Symbol mentions (ctags/universal-ctags; best-effort):
 
-- `@MyClassName` or `@my_function` — if `universal-ctags`/`ctags` is available on PATH, Clogem will inline a short snippet around the symbol definition (instead of requiring an explicit `@path/to/file`).
+- `@MyClassName` or `@my_function` — if `universal-ctags` (with JSON output) is available on PATH, Clogem will inline a short snippet around the symbol definition (instead of requiring an explicit `@path/to/file`).
 You can disable this with `CLOGEM_SYMBOL_INDEX=0`.
 
 Paths must resolve under the **repo root**, your **current working directory**, or `**CLOGEM_CODEX_WORKDIR`**. Anything else is skipped with a note in the attachment block.
@@ -958,8 +989,11 @@ Clogem supports local vector retrieval to find related logic beyond exact symbol
 
 ### Index lifecycle
 
-- Index is stored under `.clogem/vector_db`
-- Clogem maintains a file-hash manifest and only rebuilds the index when tracked source content changes (or when forced)
+- The index is stored in the Clogem state folder for each repo (`~/.local/share/clogem/state/repos/<id>/vector_db`), not in your project
+- Clogem keeps a manifest of file hashes plus the model, chunk size, file types and Clogem version. When only some files change, only those files are re-embedded and rows for deleted files are removed; if the model or settings change, the index is rebuilt
+- `.clogem/`, version-control and dependency folders, and files that look like secrets (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `credentials.json`, ...) are never indexed
+- Two Clogem sessions in the same repo take turns building the index (a lock file), so the index cannot be corrupted
+- Clogem never downloads the embedding model on its own. If it is not already on your machine, vector search is skipped, you get a keyword-based context instead, and `/rag/status` explains why. Set `CLOGEM_VECTOR_ALLOW_DOWNLOAD=1` to allow a one-time download (about 90 MB, pinned to a fixed model revision). `HF_HUB_OFFLINE=1` keeps it fully offline
 
 ### Controls
 
@@ -1024,6 +1058,13 @@ pip install ".[vector]"
 | `CLOGEM_VECTOR_REBUILD`              | `1`/`0` — rebuild the local vector index (default `0`)                                                                                           |
 | `CLOGEM_VECTOR_TOP_K`                | Number of semantic matches to inject (default `8`)                                                                                               |
 | `CLOGEM_VECTOR_CHUNK_CHARS`          | Chunk size for embedding (default `2500`)                                                                                                        |
+| `CLOGEM_VECTOR_ALLOW_DOWNLOAD`       | `1` allows downloading the embedding model once (default `0`: never download automatically)                                                      |
+| `CLOGEM_HOME`                        | Folder for the app, environment and state (default: `~/.local/share/clogem` on Linux)                                                            |
+| `CLOGEM_JOURNAL_MAX_DAYS`            | Keep session history this many days (default `90`)                                                                                               |
+| `CLOGEM_JOURNAL_MAX_BYTES`           | Cap the session history file at this size in bytes (default `5242880`)                                                                           |
+| `CLOGEM_LOG_KEEP_TURNS`              | How many per-turn traces to keep in `.clogem/logs/turns/` (default `20`)                                                                         |
+| `CLOGEM_PDF_OUTPUT_DIR`              | Folder for generated PDFs (default: the current directory)                                                                                       |
+| `CLOGEM_LEGACY_STATE_DIR`            | Where to look once for older-version `memory.json` and history to migrate (default: the app folder; set empty to skip)                                 |
 | `CLOGEM_MCP_JIRA_CMD`                | MCP server command for Jira plugin alias                                                                                                         |
 | `CLOGEM_MCP_JIRA_ARGS`               | Args for Jira MCP server command                                                                                                                 |
 | `CLOGEM_MCP_SENTRY_CMD`              | MCP server command for Sentry plugin alias                                                                                                       |

@@ -147,3 +147,24 @@ def test_symbols_fuzzy_search_finds_out_of_order_letters():
     assert matches
     assert matches[0].name == "SampleCliAdapter"
 
+
+
+def test_symbol_lookup_note_variants():
+    from types import SimpleNamespace
+
+    from clogem.symbols import symbol_lookup_note
+
+    ok = SimpleNamespace(unavailable_reason=None, ensure_built=lambda: [])
+    assert symbol_lookup_note(ok) == ""
+    missing = SimpleNamespace(
+        unavailable_reason="ctags not found. Install universal-ctags: x",
+        ensure_built=lambda: [],
+    )
+    note = symbol_lookup_note(missing)
+    assert "ctags not found" in note and "Install universal-ctags" in note
+    other = SimpleNamespace(
+        unavailable_reason="Found a ctags that is not Universal Ctags. hint",
+        ensure_built=lambda: [],
+    )
+    assert "not Universal Ctags" in symbol_lookup_note(other)
+    assert symbol_lookup_note(None) == ""

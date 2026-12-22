@@ -107,7 +107,9 @@ Clogem can enable semantic retrieval over the full repo:
 
 - Uses LanceDB + sentence-transformers (optional deps)
 - On by default when `pip install ".[vector]"` unless `CLOGEM_VECTOR_RAG=0`
-- Background index warmup on startup when enabled
+- Index lives in the Clogem state folder (per repo), is updated incrementally, and never includes `.clogem/` or secret-looking files
+- Never downloads the embedding model automatically (`CLOGEM_VECTOR_ALLOW_DOWNLOAD=1` allows a one-time download)
+- Background index warmup on startup when enabled, only inside a git project (not your home folder)
 - Injects top semantic chunks into build context
 - `/rag/search <query>` and `/rag/status`
 
@@ -145,7 +147,8 @@ Clogem can call external MCP servers:
 
 Clogem maintains session/project continuity:
 
-- Uses persisted memory context (`memory.json`)
+- Uses persisted memory context (`memory.json` in the state folder, preserved across updates)
+- Session history for `/resume` is size- and age-limited; `clogem cache status|clear` shows and removes what Clogem stores
 - Applies memory during routing and responses
 - Designed for iterative multi-turn project work
 

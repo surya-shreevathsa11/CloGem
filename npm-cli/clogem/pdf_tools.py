@@ -112,8 +112,12 @@ def pdf_path_for_text_request(cwd: str, desired_out: str | None) -> Tuple[str, s
         desired_out = "clogem-output.pdf"
     desired_out = desired_out.strip().strip('"').strip("'")
 
-    # Force into cwd for safety when user passes a bare filename.
+    # Force into cwd (or CLOGEM_PDF_OUTPUT_DIR) for safety when user passes a bare filename.
     if not os.path.isabs(desired_out):
+        out_dir = (os.environ.get("CLOGEM_PDF_OUTPUT_DIR") or "").strip()
+        if out_dir:
+            cwd = os.path.expanduser(out_dir)
+            os.makedirs(cwd, exist_ok=True)
         desired_out = os.path.join(cwd, desired_out)
 
     base_dir = os.path.dirname(desired_out) or cwd

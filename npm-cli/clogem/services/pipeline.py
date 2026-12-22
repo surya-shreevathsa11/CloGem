@@ -159,6 +159,7 @@ def build_context_blocks(
                     vector_cfg = VectorIndexConfig(
                         enabled=True,
                         rebuild=settings.vector_rebuild,
+                        allow_download=settings.vector_allow_download,
                         top_k=settings.vector_top_k,
                         max_context_chars=auto_repo_max_chars,
                         max_chunk_chars=settings.vector_chunk_chars,

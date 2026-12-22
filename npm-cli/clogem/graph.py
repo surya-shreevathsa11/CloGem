@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
+from clogem.sensitive_paths import is_safe_source_file
+
 
 @dataclass(frozen=True)
 class ImportedPythonSymbol:
@@ -65,7 +67,7 @@ def module_to_local_paths(repo_root: str, module: str) -> List[str]:
     ]
     existing: List[str] = []
     for c in candidates:
-        if os.path.isfile(c):
+        if os.path.isfile(c) and is_safe_source_file(c, repo_root):
             existing.append(os.path.realpath(c))
     return existing
 
@@ -212,6 +214,8 @@ def build_symbol_dependency_context_from_py_files(
     for fp in py_files:
         if total >= max_chars:
             break
+        if not is_safe_source_file(fp, repo_root):
+            continue
         try:
             with open(fp, "r", encoding="utf-8", errors="replace") as f:
                 src = f.read()
@@ -276,6 +280,8 @@ def build_symbol_dependency_context_from_js_ts_files(
         if total_chars >= max_chars:
             break
 
+        if not is_safe_source_file(importer_fp, repo_root):
+            continue
         try:
             with open(importer_fp, "r", encoding="utf-8", errors="replace") as f:
                 src = f.read()

@@ -2,15 +2,30 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
+from clogem.redact import redact_text
+
 
 _DEFAULT_JOURNAL_PATH = ".clogem/session-history.jsonl"
 _MAX_TASK_PREVIEW_LEN = 120
 _MAX_TASKS_PER_SESSION = 50
+_DEFAULT_MAX_DAYS = 90
+_DEFAULT_MAX_BYTES = 5 * 1024 * 1024
+_READ_TAIL_BYTES = 1024 * 1024
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 @dataclass
@@ -90,12 +105,20 @@ class SessionJournal:
     The current session is accumulated in memory and flushed on close().
     """
 
-    def __init__(self, repo_root: str, journal_path: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        repo_root: str,
+        journal_path: Optional[str] = None,
+        path: Optional[str] = None,
+    ) -> None:
         self.repo_root = os.path.abspath(repo_root)
-        self._path = os.path.join(
-            self.repo_root,
-            journal_path or _DEFAULT_JOURNAL_PATH,
-        )
+        if path:
+            self._path = os.path.abspath(path)
+        else:
+            self._path = os.path.join(
+                self.repo_root,
+                journal_path or _DEFAULT_JOURNAL_PATH,
+            )
         self._current: Optional[SessionRecord] = None
 
     # ------------------------------------------------------------------
@@ -121,7 +144,7 @@ class SessionJournal:
             return
         if len(self._current.turns) >= _MAX_TASKS_PER_SESSION:
             return
-        preview = (task_preview or "").strip()[:_MAX_TASK_PREVIEW_LEN]
+        preview = redact_text(task_preview).strip()[:_MAX_TASK_PREVIEW_LEN]
         if not preview:
             return
         self._current.turns.append(
@@ -140,9 +163,10 @@ class SessionJournal:
             self._current = None
             return
         self._current.ended_at = time.time()
-        self._current.memory_notes = (memory_notes or "").strip()[:2000]
+        self._current.memory_notes = redact_text(memory_notes or "").strip()[:2000]
         self._flush(self._current)
         self._current = None
+        self.prune()
 
     def _flush(self, record: SessionRecord) -> None:
         os.makedirs(os.path.dirname(self._path), exist_ok=True)
@@ -152,6 +176,58 @@ class SessionJournal:
                 f.write(line + "\n")
         except OSError:
             pass
+
+    def prune(self) -> None:
+        """Drop records past the age limit, then oldest records past the size limit."""
+        try:
+            max_days = _env_positive_int("CLOGEM_JOURNAL_MAX_DAYS", _DEFAULT_MAX_DAYS)
+            max_bytes = _env_positive_int("CLOGEM_JOURNAL_MAX_BYTES", _DEFAULT_MAX_BYTES)
+            if not os.path.isfile(self._path):
+                return
+            cutoff = time.time() - max_days * 86400
+            kept: List[bytes] = []
+            with open(self._path, "rb") as f:
+                for raw in f:
+                    raw = raw.strip()
+                    if not raw:
+                        continue
+                    try:
+                        d = json.loads(raw.decode("utf-8"))
+                        stamp = float(d.get("ended_at") or d.get("started_at") or 0)
+                    except Exception:
+                        continue
+                    if stamp and stamp < cutoff:
+                        continue
+                    kept.append(raw)
+            total = sum(len(r) + 1 for r in kept)
+            drop = 0
+            while total > max_bytes and drop < len(kept):
+                total -= len(kept[drop]) + 1
+                drop += 1
+            kept = kept[drop:]
+            payload = b"".join(r + b"\n" for r in kept)
+            with open(self._path, "rb") as f:
+                if f.read() == payload:
+                    return
+            directory = os.path.dirname(self._path)
+            fd, tmp = tempfile.mkstemp(dir=directory, prefix=".journal-", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "wb") as out:
+                    out.write(payload)
+                    out.flush()
+                    os.fsync(out.fileno())
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+                os.replace(tmp, self._path)
+            except Exception:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        except Exception:
+            return
 
     # ------------------------------------------------------------------
     # Read side
@@ -163,16 +239,23 @@ class SessionJournal:
             return []
         records: List[SessionRecord] = []
         try:
-            with open(self._path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        d = json.loads(line)
-                        records.append(SessionRecord.from_dict(d))
-                    except Exception:
-                        continue
+            with open(self._path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                offset = max(0, size - _READ_TAIL_BYTES)
+                f.seek(offset)
+                data = f.read()
+            if offset > 0:
+                nl = data.find(b"\n")
+                data = b"" if nl < 0 else data[nl + 1 :]
+            for raw in data.split(b"\n"):
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    d = json.loads(raw.decode("utf-8"))
+                    records.append(SessionRecord.from_dict(d))
+                except Exception:
+                    continue
         except OSError:
             return []
         return list(reversed(records))[:n]

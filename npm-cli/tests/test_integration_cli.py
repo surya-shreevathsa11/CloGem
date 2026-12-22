@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -120,6 +121,10 @@ def _run_cli_run_subcommand(
     env["CLOGEM_VECTOR_RAG"] = "0"
     env["CLOGEM_GEMINI_REALTIME"] = "0"
     env["PYTHONIOENCODING"] = "utf-8"
+    env["CLOGEM_HOME"] = tempfile.mkdtemp(prefix="clogem-home-")
+    env["CLOGEM_LEGACY_STATE_DIR"] = os.path.join(
+        tempfile.mkdtemp(prefix="clogem-legacy-"), "missing"
+    )
     if extra_env:
         env.update(extra_env)
 
@@ -145,6 +150,7 @@ def _run_cli(
     stdin_text: str,
     bin_dir: Path,
     extra_env: dict[str, str] | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
@@ -166,8 +172,14 @@ def _run_cli(
     env["CLOGEM_VALIDATION_MAX_ATTEMPTS"] = "1"
     env["CLOGEM_GEMINI_REALTIME"] = "0"
     env["PYTHONIOENCODING"] = "utf-8"
+    env["CLOGEM_HOME"] = tempfile.mkdtemp(prefix="clogem-home-")
+    env["CLOGEM_LEGACY_STATE_DIR"] = os.path.join(
+        tempfile.mkdtemp(prefix="clogem-legacy-"), "missing"
+    )
     if extra_env:
         env.update(extra_env)
+    if cwd is not None:
+        env["PYTHONPATH"] = str(repo_root) + os.pathsep + env.get("PYTHONPATH", "")
 
     return subprocess.run(
         [sys.executable, "-m", "clogem.cli"],
@@ -176,7 +188,7 @@ def _run_cli(
         text=True,
         encoding="utf-8",
         errors="replace",
-        cwd=str(repo_root),
+        cwd=str(cwd or repo_root),
         env=env,
         timeout=60,
     )
@@ -207,6 +219,84 @@ def test_cli_build_pipeline_mocked(tmp_path: Path):
     assert "Review (Gemini)" in out
     assert "Summary (Gemini)" in out
     assert "Goodbye." in out
+
+
+def test_cli_build_keeps_state_out_of_package_dir(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parents[1]
+    bin_dir = tmp_path / "bin"
+    _write_fake_clis(bin_dir)
+    home = tmp_path / "home"
+    pkg_memory = repo_root / "memory.json"
+    before = pkg_memory.read_bytes() if pkg_memory.exists() else None
+
+    proc = _run_cli(
+        repo_root,
+        "/build implement answer\n/exit\n",
+        bin_dir,
+        extra_env={"CLOGEM_HOME": str(home)},
+    )
+    assert proc.returncode == 0
+    after = pkg_memory.read_bytes() if pkg_memory.exists() else None
+    assert after == before
+    assert (home / "state" / "memory.json").is_file()
+
+
+def test_cli_migrates_from_legacy_state_dir_override(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parents[1]
+    bin_dir = tmp_path / "bin"
+    _write_fake_clis(bin_dir)
+    home = tmp_path / "home"
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    (legacy / "memory.json").write_text('{"legacy": true}', encoding="utf-8")
+
+    proc = _run_cli(
+        repo_root,
+        "/exit\n",
+        bin_dir,
+        extra_env={"CLOGEM_HOME": str(home), "CLOGEM_LEGACY_STATE_DIR": str(legacy)},
+    )
+    assert proc.returncode == 0
+    assert (legacy / "memory.json.migrated").is_file()
+    assert not (legacy / "memory.json").exists()
+    assert "legacy" in (home / "state" / "memory.json").read_text(encoding="utf-8")
+
+
+def test_cli_empty_legacy_state_dir_disables_migration(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parents[1]
+    bin_dir = tmp_path / "bin"
+    _write_fake_clis(bin_dir)
+    home = tmp_path / "home"
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    (legacy / "memory.json").write_text('{"legacy": true}', encoding="utf-8")
+
+    proc = _run_cli(
+        repo_root,
+        "/exit\n",
+        bin_dir,
+        extra_env={"CLOGEM_HOME": str(home), "CLOGEM_LEGACY_STATE_DIR": ""},
+    )
+    assert proc.returncode == 0
+    assert (legacy / "memory.json").is_file()
+    assert not list(tmp_path.rglob("*.migrated"))
+    assert not list(repo_root.glob("*.migrated"))
+    assert not list((repo_root / ".clogem").glob("*.migrated"))
+
+
+def test_cli_default_run_never_touches_package_dir_files(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parents[1]
+    bin_dir = tmp_path / "bin"
+    _write_fake_clis(bin_dir)
+    watched = [repo_root / "memory.json", repo_root / ".clogem" / "session-history.jsonl"]
+    before = {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in watched if p.exists()}
+
+    proc = _run_cli(repo_root, "/exit\n", bin_dir)
+    assert proc.returncode == 0
+    for p, sig in before.items():
+        assert (p.stat().st_mtime_ns, p.stat().st_size) == sig
+    assert not list(repo_root.glob("*.migrated"))
+    assert not list((repo_root / ".clogem").glob("*.migrated"))
 
 
 def test_cli_frontend_build_goes_straight_to_pipeline(tmp_path: Path):

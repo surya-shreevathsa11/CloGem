@@ -1,0 +1,93 @@
+import pytest
+
+from clogem.sensitive_paths import EXCLUDED_DIR_NAMES, is_sensitive_relpath
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        ".env",
+        ".ENV",
+        "app/.env.local",
+        ".env.production",
+        "certs/server.pem",
+        "deploy/tls.KEY",
+        "a/b.p12",
+        "a/b.pfx",
+        "home/id_rsa",
+        "home/id_rsa.pub",
+        "id_ed25519",
+        "id_ecdsa",
+        "vault.kdbx",
+        "credentials",
+        "config/credentials.json",
+        "secrets.yaml",
+        "secrets.yml",
+        "secrets.toml",
+        "secrets.txt",
+        "service-account.json",
+        "service-account-prod.json",
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        "infra/terraform.tfstate",
+        "infra/terraform.tfstate.backup",
+        ".aws/config",
+        "x/.ssh/known_hosts",
+        ".kube/config",
+        ".clogem/trace.json",
+        "sub/.gnupg/pubring.kbx",
+    ],
+)
+def test_sensitive_positive(rel):
+    assert is_sensitive_relpath(rel) is True
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "secrets_helper.py",
+        "src/credentials_loader.py",
+        "src/secrets.py",
+        "README.md",
+        "src/environment.py",
+        "docs/keys.md",
+        "src/main.py",
+        "package.json",
+        "service-account-docs.md",
+    ],
+)
+def test_sensitive_negative(rel):
+    assert is_sensitive_relpath(rel) is False
+
+
+def test_backslash_paths_and_excluded_dirs():
+    assert is_sensitive_relpath("a\\.ssh\\config") is True
+    for d in (".git", ".clogem", "node_modules", ".venv", ".aws", ".terraform"):
+        assert d in EXCLUDED_DIR_NAMES
+
+
+import sys
+
+import pytest
+
+from clogem.sensitive_paths import is_safe_source_file, is_within_repo
+
+_skip_win = pytest.mark.skipif(sys.platform == "win32", reason="symlinks")
+
+
+@_skip_win
+def test_is_within_repo_and_safe_source_file(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    outside = tmp_path / "secret.json"
+    outside.write_text("{}")
+    (repo / "src" / "ok.py").write_text("x=1\n")
+    (repo / "src" / "creds.json").symlink_to(outside)
+    (repo / "src" / "inlink.py").symlink_to(repo / "src" / "ok.py")
+    assert is_within_repo(str(repo / "src" / "ok.py"), str(repo))
+    assert not is_within_repo(str(repo / "src" / "creds.json"), str(repo))
+    assert not is_within_repo(str(outside), str(repo))
+    assert is_safe_source_file(str(repo / "src" / "ok.py"), str(repo))
+    assert not is_safe_source_file(str(repo / "src" / "creds.json"), str(repo))
+    assert not is_safe_source_file(str(repo / "src" / "inlink.py"), str(repo))

@@ -31,3 +31,10 @@ def test_grok_backend_invalid_falls_back_to_auto(monkeypatch) -> None:
     monkeypatch.setenv("CLOGEM_GROK_BACKEND", "nope")
     s = Settings.from_env()
     assert s.grok_backend == "auto"
+
+
+def test_vector_allow_download_defaults_off_and_parses(monkeypatch) -> None:
+    monkeypatch.delenv("CLOGEM_VECTOR_ALLOW_DOWNLOAD", raising=False)
+    assert Settings.from_env().vector_allow_download is False
+    monkeypatch.setenv("CLOGEM_VECTOR_ALLOW_DOWNLOAD", "1")
+    assert Settings.from_env().vector_allow_download is True

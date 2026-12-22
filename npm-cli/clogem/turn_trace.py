@@ -9,6 +9,9 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterator, List, Optional
 
+from clogem.paths import ensure_project_clogem_dir
+from clogem.redact import redact_text
+
 
 @dataclass
 class StageRecord:
@@ -44,18 +47,24 @@ class TurnTrace:
                 duration_ms=duration_ms,
                 provider=provider,
                 returncode=returncode,
-                error=(error or "")[:2000],
+                error=redact_text(error)[:2000],
             )
         )
         if returncode != 0:
             self.success = False
 
     def to_dict(self) -> Dict[str, Any]:
+        extra = dict(self.extra)
+        if isinstance(extra.get("task_preview"), str):
+            extra["task_preview"] = redact_text(extra["task_preview"])
+        stages = [asdict(s) for s in self.stages]
+        for s in stages:
+            s["error"] = redact_text(s.get("error"))
         return {
             "turn_id": self.turn_id,
             "success": self.success,
-            "stages": [asdict(s) for s in self.stages],
-            "extra": self.extra,
+            "stages": stages,
+            "extra": extra,
         }
 
 
@@ -116,11 +125,62 @@ def stage(
             )
 
 
+_DEFAULT_KEEP_TURNS = 20
+
+
+def _keep_turns() -> int:
+    try:
+        n = int((os.environ.get("CLOGEM_LOG_KEEP_TURNS") or "").strip())
+    except ValueError:
+        return _DEFAULT_KEEP_TURNS
+    return n if n > 0 else _DEFAULT_KEEP_TURNS
+
+
+def _write_per_turn(trace: TurnTrace, root: str, payload: str) -> None:
+    """Keep a copy per turn under <log_dir>/turns and prune to the newest N. Never raises."""
+    try:
+        turns_dir = os.path.join(root, "turns")
+        os.makedirs(turns_dir, mode=0o700, exist_ok=True)
+        try:
+            os.chmod(turns_dir, 0o700)
+        except OSError:
+            pass
+        safe_id = "".join(c for c in trace.turn_id if c.isalnum() or c in "-_") or "turn"
+        fd, tmp = tempfile.mkstemp(dir=turns_dir, prefix=".turn-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(payload)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, os.path.join(turns_dir, f"{safe_id}.json"))
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        entries = []
+        with os.scandir(turns_dir) as it:
+            for e in it:
+                if e.is_file(follow_symlinks=False) and e.name.endswith(".json"):
+                    entries.append((e.stat(follow_symlinks=False).st_mtime, e.name))
+        entries.sort(reverse=True)
+        for _mtime, name in entries[_keep_turns():]:
+            try:
+                os.unlink(os.path.join(turns_dir, name))
+            except OSError:
+                pass
+    except Exception:
+        return
+
+
 def write_last_turn(trace: Optional[TurnTrace], log_dir: str) -> Optional[str]:
     """Atomically write last-turn.json; return path or None."""
     if trace is None:
         return None
     root = os.path.abspath(log_dir)
+    parent = os.path.dirname(root)
+    if os.path.basename(root) == "logs" and os.path.basename(parent) == ".clogem":
+        ensure_project_clogem_dir(parent)
     os.makedirs(root, exist_ok=True)
     dest = os.path.join(root, "last-turn.json")
     payload = json.dumps(trace.to_dict(), indent=2, ensure_ascii=False)
@@ -131,6 +191,7 @@ def write_last_turn(trace: Optional[TurnTrace], log_dir: str) -> Optional[str]:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, dest)
+        _write_per_turn(trace, root, payload)
     except OSError:
         try:
             os.unlink(tmp)
