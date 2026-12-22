@@ -91,3 +91,31 @@ def test_non_secrets_unchanged(text: str):
 def test_empty_and_none():
     assert redact_text(None) == ""
     assert redact_text("") == ""
+
+
+@pytest.mark.parametrize(
+    "chunk",
+    ["a-", "ab_cd-", "x", "api_key ", "-----BEGIN PRIVATE KEY----- ", "Bearer ", "token="],
+)
+def test_redaction_is_linear_on_huge_input(chunk: str):
+    import time
+
+    text = chunk * (300000 // len(chunk))
+    start = time.perf_counter()
+    redact_text(text)
+    assert time.perf_counter() - start < 2.0
+
+
+def test_real_key_redacted_inside_huge_text():
+    key = "sk-ant-" + "A1b2C3d4" * 4
+    filler = "a-" * 150000
+    out = redact_text(f"{filler}\nkey is {key} ok\n{filler}")
+    assert key not in out
+    assert "[REDACTED:anthropic]" in out
+
+
+def test_real_key_redacted_in_first_and_last_chunk_of_huge_text():
+    key = "sk-ant-" + "A1b2C3d4" * 4
+    body = "word " * 100000
+    out = redact_text(f"{key} {body} {key}")
+    assert key not in out

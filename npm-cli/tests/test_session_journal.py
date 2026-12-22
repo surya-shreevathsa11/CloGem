@@ -346,3 +346,95 @@ def test_journal_redacts_memory_notes(tmp_path):
     rec = journal.load_recent(n=1)[0]
     assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in rec.memory_notes
     assert "[REDACTED" in rec.memory_notes
+
+
+def test_record_turn_caps_text_before_redacting(tmp_path):
+    import time
+
+    j = SessionJournal(str(tmp_path))
+    j.begin_session()
+    start = time.perf_counter()
+    j.record_turn("a-" * 500000)
+    assert time.perf_counter() - start < 2.0
+    assert len(j._current.turns[0].task_preview) <= 120
+
+
+def _close_session(path, tag, n=5):
+    j = SessionJournal(str(os.path.dirname(path)), path=path)
+    j.begin_session()
+    for i in range(n):
+        j.record_turn(f"{tag} turn {i}")
+    j.close()
+
+
+def test_concurrent_close_threads_lose_no_records(tmp_path):
+    import threading
+
+    path = str(tmp_path / "j" / "history.jsonl")
+    threads = [threading.Thread(target=_close_session, args=(path, f"t{i}")) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    _assert_all_sessions_present(path, 8)
+
+
+def _assert_all_sessions_present(path, count):
+    with open(path, encoding="utf-8") as f:
+        recs = [json.loads(line) for line in f if line.strip()]
+    ids = [r["session_id"] for r in recs]
+    assert len(ids) == len(set(ids)) == count
+    assert all(len(r["turns"]) == 5 for r in recs)
+
+
+def test_concurrent_close_processes_lose_no_records(tmp_path):
+    import subprocess
+    import sys
+
+    path = str(tmp_path / "j" / "history.jsonl")
+    os.makedirs(os.path.dirname(path))
+    # seed so prune always has something to read and rewrite
+    _close_session(path, "seed")
+    code = (
+        "import os, sys\n"
+        "from clogem.session_journal import SessionJournal\n"
+        "path, tag = sys.argv[1:3]\n"
+        "j = SessionJournal(os.path.dirname(path), path=path)\n"
+        "j.begin_session()\n"
+        "[j.record_turn(f'{tag} turn {i}') for i in range(5)]\n"
+        "j.close()\n"
+    )
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONPATH=root)
+    procs = [
+        subprocess.Popen([sys.executable, "-c", code, path, f"p{i}"], env=env, cwd=root)
+        for i in range(6)
+    ]
+    for p in procs:
+        assert p.wait(timeout=60) == 0
+    _assert_all_sessions_present(path, 7)
+
+
+def test_close_lock_file_is_private(tmp_path):
+    path = str(tmp_path / "history.jsonl")
+    _close_session(path, "x")
+    assert (os.stat(path + ".lock").st_mode & 0o777) == 0o600
+
+
+def test_close_appends_even_if_lock_times_out(tmp_path, monkeypatch):
+    import clogem.session_journal as sj
+
+    class Boom:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            raise TimeoutError("nope")
+
+        def __exit__(self, *a):
+            pass
+
+    monkeypatch.setattr(sj, "FileLock", Boom)
+    path = str(tmp_path / "history.jsonl")
+    _close_session(path, "x")
+    _assert_all_sessions_present(path, 1)

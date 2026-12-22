@@ -78,6 +78,9 @@ class FileLock:
                         os.unlink(self.path)
                         continue
                 except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Timed out waiting for lock {self.path}")
+                    time.sleep(_POLL)
                     continue
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"Timed out waiting for lock {self.path}")

@@ -61,3 +61,21 @@ def test_excl_fallback_and_stale_cleanup(tmp_path, monkeypatch):
             with FileLock(str(path), timeout=0.2, stale_after=10):
                 pass
     assert not path.exists()
+
+
+def test_excl_fallback_sleeps_when_mtime_fails(tmp_path, monkeypatch):
+    import clogem.filelock as fl
+
+    monkeypatch.setattr(fl, "_HAS_FCNTL", False)
+    path = tmp_path / "z.lock"
+    path.write_text("held")
+    calls = {"n": 0}
+
+    def bad_mtime(_p):
+        calls["n"] += 1
+        raise OSError("gone")
+
+    monkeypatch.setattr(fl.os.path, "getmtime", bad_mtime)
+    with pytest.raises(TimeoutError):
+        FileLock(str(path), timeout=0.3).acquire()
+    assert calls["n"] < 50

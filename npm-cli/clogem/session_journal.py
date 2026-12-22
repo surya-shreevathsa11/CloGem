@@ -8,11 +8,14 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
+from clogem.filelock import FileLock
 from clogem.redact import redact_text
 
 
 _DEFAULT_JOURNAL_PATH = ".clogem/session-history.jsonl"
 _MAX_TASK_PREVIEW_LEN = 120
+_MAX_TASK_REDACT_INPUT = 2000
+_LOCK_TIMEOUT = 10
 _MAX_TASKS_PER_SESSION = 50
 _DEFAULT_MAX_DAYS = 90
 _DEFAULT_MAX_BYTES = 5 * 1024 * 1024
@@ -144,7 +147,7 @@ class SessionJournal:
             return
         if len(self._current.turns) >= _MAX_TASKS_PER_SESSION:
             return
-        preview = redact_text(task_preview).strip()[:_MAX_TASK_PREVIEW_LEN]
+        preview = redact_text((task_preview or "")[:_MAX_TASK_REDACT_INPUT]).strip()[:_MAX_TASK_PREVIEW_LEN]
         if not preview:
             return
         self._current.turns.append(
@@ -164,9 +167,16 @@ class SessionJournal:
             return
         self._current.ended_at = time.time()
         self._current.memory_notes = redact_text(memory_notes or "").strip()[:2000]
-        self._flush(self._current)
-        self._current = None
-        self.prune()
+        record, self._current = self._current, None
+        # One critical section for append + prune so a concurrent session's
+        # record is never lost to prune's read-then-replace. If the lock cannot
+        # be acquired, still append (never lose the record) but skip pruning.
+        try:
+            with FileLock(self._path + ".lock", timeout=_LOCK_TIMEOUT):
+                self._flush(record)
+                self.prune()
+        except (TimeoutError, OSError):
+            self._flush(record)
 
     def _flush(self, record: SessionRecord) -> None:
         os.makedirs(os.path.dirname(self._path), exist_ok=True)
