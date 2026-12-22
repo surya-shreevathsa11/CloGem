@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
+from clogem.paths import data_root
+
 BEGIN = "# >>> clogem setup >>>"
 END = "# <<< clogem setup <<<"
 
@@ -232,12 +234,7 @@ def upsert_shell_block(existing: str, block: str) -> str:
 
 
 def clogem_data_dir(home: Path, environ: Mapping[str, str]) -> Path:
-    if sys.platform.startswith("win"):
-        base = environ.get("LOCALAPPDATA") or environ.get("APPDATA") or str(home / "AppData" / "Local")
-        return Path(base) / "clogem"
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "clogem"
-    return home / ".local" / "share" / "clogem"
+    return data_root(home, environ, sys.platform)
 
 
 def mark_complete(home: Path, environ: Mapping[str, str]) -> None:

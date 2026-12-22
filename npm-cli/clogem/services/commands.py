@@ -243,6 +243,14 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         if sources:
             console.print(Text(f"Sources: {', '.join(sources)}", style=MUTED))
             console.print()
+        from clogem.config_loader import diagnose_config_files
+
+        problems = diagnose_config_files(os.getcwd())
+        if problems:
+            console.print(Text("Config problems:", style=LOG_WARN))
+            for line in problems:
+                console.print(Text(f"  {line}", style=LOG_WARN))
+            console.print()
         console.print(json.dumps(payload, ensure_ascii=False, indent=2))
         console.print()
         return True, False
@@ -609,13 +617,17 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             console.print(Text("Usage: /rag/search <query>", style=MUTED))
             return True, False
         try:
-            from clogem.vector_index import VectorIndexConfig, semantic_search_repo
+            from clogem.vector_index import VectorIndexConfig, semantic_search_repo_ex
 
-            rows = semantic_search_repo(
+            rows, reason = semantic_search_repo_ex(
                 repo_root=ctx._repo_root(),
                 task=rest,
                 config=VectorIndexConfig(
                     enabled=True,
+                    allow_download=os.environ.get("CLOGEM_VECTOR_ALLOW_DOWNLOAD", "0")
+                    .strip()
+                    .lower()
+                    in ("1", "true", "yes", "on"),
                     rebuild=bool(
                         os.environ.get("CLOGEM_VECTOR_REBUILD", "0").strip().lower()
                         in ("1", "true", "yes", "on")
@@ -643,6 +655,8 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         section_rule("RAG search results")
         console.print()
         if not rows:
+            if reason:
+                console.print(Text(f"Vector search unavailable: {reason}", style=MUTED))
             console.print(Text("No semantic matches found.", style=MUTED))
             console.print()
             return True, False
@@ -822,6 +836,8 @@ async def handle_async_pipeline_command(
         console.print()
         for k, v in status.items():
             console.print(Text(f"  {k}: {v}", style=MUTED))
+        if status.get("reason"):
+            console.print(Text(f"  Vector retrieval unavailable: {status['reason']}", style=MUTED))
         console.print()
         return True, False
 

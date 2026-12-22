@@ -6,6 +6,11 @@ import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
+from clogem.sensitive_paths import (
+    EXCLUDED_DIR_NAMES,
+    is_safe_source_file,
+    is_sensitive_relpath,
+)
 
 _DEFAULT_EXCLUDE_DIRS = {
     ".git",
@@ -111,7 +116,7 @@ def iter_source_files(
     """
     Yield absolute file paths for likely source files.
     """
-    exclude_dirs = exclude_dirs or set(_DEFAULT_EXCLUDE_DIRS)
+    exclude_dirs = (exclude_dirs or set(_DEFAULT_EXCLUDE_DIRS)) | set(EXCLUDED_DIR_NAMES)
     for root, dirs, files in os.walk(repo_root):
         # Mutate dirs in-place to prune traversal.
         dirs[:] = [d for d in dirs if d not in exclude_dirs]
@@ -120,6 +125,10 @@ def iter_source_files(
             if ext not in _SOURCE_EXTS:
                 continue
             fp = os.path.join(root, name)
+            if is_sensitive_relpath(os.path.relpath(fp, repo_root)):
+                continue
+            if not is_safe_source_file(fp, repo_root):
+                continue
             try:
                 if os.path.getsize(fp) > max_bytes_per_file:
                     continue
@@ -213,13 +222,13 @@ def _python_module_names_to_paths(
 
         # Try package path: a/b/c.py
         candidate_py = os.path.join(repo_root, *parts) + ".py"
-        if os.path.isfile(candidate_py):
+        if os.path.isfile(candidate_py) and is_safe_source_file(candidate_py, repo_root):
             out.append(candidate_py)
             continue
 
         # Try package init: a/b/c/__init__.py
         candidate_init = os.path.join(repo_root, *parts, "__init__.py")
-        if os.path.isfile(candidate_init):
+        if os.path.isfile(candidate_init) and is_safe_source_file(candidate_init, repo_root):
             out.append(candidate_init)
             continue
 
@@ -252,17 +261,18 @@ def resolve_relative_js_imports(
         target_base = os.path.normpath(os.path.join(base, spec))
         # Spec may already include an extension.
         if os.path.isfile(target_base):
-            out.add(target_base)
+            if is_safe_source_file(target_base, repo_root):
+                out.add(target_base)
             continue
         for e in exts:
             cand = target_base + e
-            if os.path.isfile(cand):
+            if os.path.isfile(cand) and is_safe_source_file(cand, repo_root):
                 out.add(cand)
                 break
         # Index files for directory imports.
         for e in exts:
             cand = os.path.join(target_base, "index" + e)
-            if os.path.isfile(cand):
+            if os.path.isfile(cand) and is_safe_source_file(cand, repo_root):
                 out.add(cand)
                 break
     return out

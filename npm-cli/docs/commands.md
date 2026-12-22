@@ -10,6 +10,8 @@ All commands available in a `clogem` session, sorted alphabetically.
 |---------|-------------|---------------|
 | `clogem` | Start the interactive REPL | `npm install -g @shywolf/clogem` or `pip install -e .` |
 | `clogem setup` | Install Codex, Gemini, Claude Code, and Grok, then save sign-in settings | Built-in subcommand. `--yes` skips prompts for installs and non-secret settings. Enter on a key prompt keeps a key already saved |
+| `clogem cache status` | List what Clogem stores (indexes, logs, history, memory, downloaded model) with sizes and paths | Built-in subcommand. Works without any provider installed |
+| `clogem cache clear <stores>` | Clear named stores: `vector`, `symbols`, `logs`, `history`, `memory`, `model`, or `all` (indexes and logs only) | `--yes` skips the confirmation (required without a terminal); `--all-repos` covers every repo's indexes. `history`, `memory` and `model` must be named and cannot be recovered |
 | `clogem key` | Add or replace one API key later | `clogem key gemini`, or `clogem key` to see which keys are saved. Also `claude`, `grok`, `openai` |
 | `clogem update` | Update the npm install and refresh the private app | `npm install -g @shywolf/clogem` first. Does not apply to a git-clone install |
 | `clogem --god-mode` | Start with all permissions pre-granted (no approval prompts) | Pass the flag, or set `CLOGEM_GOD_MODE=1`, or `god_mode = true` in `.clogem.toml` |
@@ -146,7 +148,7 @@ Require the `vector` optional dependency group (`pip install ".[vector]"`) and `
 | Command | What it does | How to enable |
 |---------|-------------|---------------|
 | `/rag/search <query>` | Semantic search across the full local repo vector index | `pip install ".[vector]"` and `CLOGEM_VECTOR_RAG=1` |
-| `/rag/status` | Show the vector index path, manifest stats, and dependency availability | Always available (shows unavailable if deps missing) |
+| `/rag/status` | Show the vector index path, manifest stats, dependency availability, and why vector search is unavailable (for example, the model is not downloaded) | Always available (shows unavailable if deps missing) |
 
 ---
 
@@ -188,6 +190,11 @@ Require the `vector` optional dependency group (`pip install ".[vector]"`) and `
 | `CLOGEM_STREAM_OUTPUT` | `1` | Enable streaming token output to stdout (`0` to disable) |
 | `CLOGEM_VALIDATION_DOCKER` | `0` | Use Docker sandbox for test/lint/typecheck |
 | `CLOGEM_VECTOR_RAG` | `0` | Enable semantic vector search in build context |
+| `CLOGEM_VECTOR_ALLOW_DOWNLOAD` | `0` | Allow a one-time download of the embedding model (never downloaded automatically) |
+| `CLOGEM_HOME` | OS default | Folder for the app, environment and state |
+| `CLOGEM_JOURNAL_MAX_DAYS` / `CLOGEM_JOURNAL_MAX_BYTES` | `90` / `5242880` | Session history retention |
+| `CLOGEM_LOG_KEEP_TURNS` | `20` | Per-turn traces kept in `.clogem/logs/turns/` |
+| `CLOGEM_PDF_OUTPUT_DIR` | current directory | Where generated PDFs are written |
 
 ---
 

@@ -4,6 +4,8 @@ import os
 import time
 from typing import Any, Awaitable, Callable, Optional, Tuple
 
+from clogem.paths import ensure_project_clogem_dir
+
 PLAN_FILENAME = "plan.md"
 PLAN_DIRNAME = ".clogem"
 
@@ -35,7 +37,7 @@ def read_plan_block(repo_root: str, ttl_hours: int) -> str:
 
 def write_plan_file(repo_root: str, content: str) -> str:
     path = plan_path(repo_root)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ensure_project_clogem_dir(os.path.join(repo_root, PLAN_DIRNAME))
     with open(path, "w", encoding="utf-8") as f:
         f.write(content.strip() + "\n")
     return path

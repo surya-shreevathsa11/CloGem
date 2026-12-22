@@ -224,3 +224,217 @@ def test_format_resume_context_no_files():
     ctx = SessionJournal.format_resume_context(rec)
     assert "just talked" in ctx
     assert "Files written" not in ctx
+
+
+# ---------------------------------------------------------------------------
+# Explicit path + redaction
+# ---------------------------------------------------------------------------
+
+def test_journal_explicit_absolute_path(tmp_path):
+    target = tmp_path / "state" / "session-history.jsonl"
+    journal = SessionJournal(str(tmp_path / "repo"), path=str(target))
+    journal.begin_session()
+    journal.record_turn("hello")
+    journal.close()
+    assert target.is_file()
+    assert not (tmp_path / "repo").exists()
+    assert journal.load_recent()[0].turns[0].task_preview == "hello"
+
+
+def test_journal_redacts_task_text(tmp_path):
+    journal = SessionJournal(str(tmp_path))
+    journal.begin_session()
+    journal.record_turn("deploy with sk-abcdefghijklmnopqrstuvwxyz123456 now")
+    journal.close()
+    raw = (tmp_path / ".clogem" / "session-history.jsonl").read_text(encoding="utf-8")
+    assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in raw
+    assert "[REDACTED:openai]" in raw
+
+
+# ---------------------------------------------------------------------------
+# Retention and bounded reads
+# ---------------------------------------------------------------------------
+
+def _line(session_id: str, started: float, preview: str = "task") -> str:
+    rec = SessionRecord(
+        session_id=session_id,
+        started_at=started,
+        ended_at=started + 1,
+        turns=[TurnRecord(task_preview=preview)],
+    )
+    return json.dumps(rec.to_dict()) + "\n"
+
+
+def test_close_prunes_records_older_than_max_days(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOGEM_JOURNAL_MAX_DAYS", "10")
+    path = tmp_path / "h.jsonl"
+    old = time.time() - 30 * 86400
+    path.write_text(_line("old", old) + _line("recent", time.time() - 86400), encoding="utf-8")
+    j = SessionJournal(str(tmp_path), path=str(path))
+    j.begin_session()
+    j.record_turn("new work")
+    j.close()
+    ids = [json.loads(x)["session_id"] for x in path.read_text().splitlines()]
+    assert "old" not in ids and "recent" in ids and len(ids) == 2
+
+
+def test_close_prunes_to_max_bytes_dropping_oldest(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOGEM_JOURNAL_MAX_BYTES", "1500")
+    path = tmp_path / "h.jsonl"
+    now = time.time()
+    path.write_text(
+        "".join(_line(f"s{i}", now - 1000 + i, "x" * 100) for i in range(30)),
+        encoding="utf-8",
+    )
+    j = SessionJournal(str(tmp_path), path=str(path))
+    j.begin_session()
+    j.record_turn("latest")
+    j.close()
+    assert path.stat().st_size <= 1500
+    ids = [json.loads(x)["session_id"] for x in path.read_text().splitlines()]
+    assert "s0" not in ids and "s29" in ids
+    assert len(ids) >= 2
+    if os.name != "nt":
+        assert (path.stat().st_mode & 0o777) == 0o600
+
+
+def test_invalid_retention_env_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOGEM_JOURNAL_MAX_DAYS", "abc")
+    monkeypatch.setenv("CLOGEM_JOURNAL_MAX_BYTES", "-5")
+    path = tmp_path / "h.jsonl"
+    path.write_text(_line("keep", time.time() - 5 * 86400), encoding="utf-8")
+    j = SessionJournal(str(tmp_path), path=str(path))
+    j.begin_session()
+    j.record_turn("t")
+    j.close()
+    assert "keep" in path.read_text()
+
+
+def test_prune_never_raises(tmp_path, monkeypatch):
+    path = tmp_path / "h.jsonl"
+    path.write_text(_line("a", 1.0), encoding="utf-8")
+    j = SessionJournal(str(tmp_path), path=str(path))
+    monkeypatch.setattr(os, "replace", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
+    j.prune()
+
+
+def test_load_recent_reads_only_the_tail(tmp_path):
+    path = tmp_path / "h.jsonl"
+    now = time.time()
+    lines = [_line(f"s{i}", now - 5000 + i, "p" * 200) for i in range(6000)]
+    path.write_text("".join(lines), encoding="utf-8")
+    assert path.stat().st_size > 1024 * 1024
+    j = SessionJournal(str(tmp_path), path=str(path))
+    recs = j.load_recent(n=3)
+    assert [r.session_id for r in recs] == ["s5999", "s5998", "s5997"]
+    all_recs = j.load_recent(n=100000)
+    assert len(all_recs) < 6000
+
+
+def test_load_recent_tolerates_malformed_lines(tmp_path):
+    path = tmp_path / "h.jsonl"
+    path.write_text("garbage\n" + _line("ok", 5.0) + "{not json\n[1,2]\n", encoding="utf-8")
+    recs = SessionJournal(str(tmp_path), path=str(path)).load_recent()
+    assert [r.session_id for r in recs] == ["ok"]
+
+
+def test_journal_redacts_memory_notes(tmp_path):
+    journal = SessionJournal(str(tmp_path))
+    journal.begin_session()
+    journal.record_turn("task", success=True)
+    journal.close(memory_notes="key sk-abcdefghijklmnopqrstuvwxyz123456 here")
+    rec = journal.load_recent(n=1)[0]
+    assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in rec.memory_notes
+    assert "[REDACTED" in rec.memory_notes
+
+
+def test_record_turn_caps_text_before_redacting(tmp_path):
+    import time
+
+    j = SessionJournal(str(tmp_path))
+    j.begin_session()
+    start = time.perf_counter()
+    j.record_turn("a-" * 500000)
+    assert time.perf_counter() - start < 2.0
+    assert len(j._current.turns[0].task_preview) <= 120
+
+
+def _close_session(path, tag, n=5):
+    j = SessionJournal(str(os.path.dirname(path)), path=path)
+    j.begin_session()
+    for i in range(n):
+        j.record_turn(f"{tag} turn {i}")
+    j.close()
+
+
+def test_concurrent_close_threads_lose_no_records(tmp_path):
+    import threading
+
+    path = str(tmp_path / "j" / "history.jsonl")
+    threads = [threading.Thread(target=_close_session, args=(path, f"t{i}")) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    _assert_all_sessions_present(path, 8)
+
+
+def _assert_all_sessions_present(path, count):
+    with open(path, encoding="utf-8") as f:
+        recs = [json.loads(line) for line in f if line.strip()]
+    ids = [r["session_id"] for r in recs]
+    assert len(ids) == len(set(ids)) == count
+    assert all(len(r["turns"]) == 5 for r in recs)
+
+
+def test_concurrent_close_processes_lose_no_records(tmp_path):
+    import subprocess
+    import sys
+
+    path = str(tmp_path / "j" / "history.jsonl")
+    os.makedirs(os.path.dirname(path))
+    # seed so prune always has something to read and rewrite
+    _close_session(path, "seed")
+    code = (
+        "import os, sys\n"
+        "from clogem.session_journal import SessionJournal\n"
+        "path, tag = sys.argv[1:3]\n"
+        "j = SessionJournal(os.path.dirname(path), path=path)\n"
+        "j.begin_session()\n"
+        "[j.record_turn(f'{tag} turn {i}') for i in range(5)]\n"
+        "j.close()\n"
+    )
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONPATH=root)
+    procs = [
+        subprocess.Popen([sys.executable, "-c", code, path, f"p{i}"], env=env, cwd=root)
+        for i in range(6)
+    ]
+    for p in procs:
+        assert p.wait(timeout=60) == 0
+    _assert_all_sessions_present(path, 7)
+
+
+def test_close_lock_file_is_private(tmp_path):
+    path = str(tmp_path / "history.jsonl")
+    _close_session(path, "x")
+    assert (os.stat(path + ".lock").st_mode & 0o777) == 0o600
+
+
+def test_close_appends_even_if_lock_times_out(tmp_path, monkeypatch):
+    import clogem.session_journal as sj
+
+    class Boom:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            raise TimeoutError("nope")
+
+        def __exit__(self, *a):
+            pass
+
+    monkeypatch.setattr(sj, "FileLock", Boom)
+    path = str(tmp_path / "history.jsonl")
+    _close_session(path, "x")
+    _assert_all_sessions_present(path, 1)

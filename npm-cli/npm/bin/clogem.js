@@ -7,21 +7,23 @@ const os = require("os");
 const path = require("path");
 
 const pkgRoot = path.resolve(__dirname, "..", "..");
-function clogemDataDir() {
-  if (process.platform === "win32") {
-    const base =
-      process.env.LOCALAPPDATA ||
-      process.env.APPDATA ||
-      path.join(os.homedir(), "AppData", "Local");
+function clogemDataDir(env = process.env, platform = process.platform, home = os.homedir()) {
+  const override = (env.CLOGEM_HOME || "").trim();
+  if (override) {
+    return override;
+  }
+  if (platform === "win32") {
+    const base = env.LOCALAPPDATA || env.APPDATA || path.join(home, "AppData", "Local");
     return path.join(base, "clogem");
   }
-  if (process.platform === "darwin") {
-    return path.join(os.homedir(), "Library", "Application Support", "clogem");
+  if (platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "clogem");
   }
-  return path.join(os.homedir(), ".local", "share", "clogem");
+  return path.join(home, ".local", "share", "clogem");
 }
 
 const dataDir = clogemDataDir();
+const stateDir = path.join(dataDir, "state");
 const appDir = path.join(dataDir, "app");
 const venvDir = path.join(dataDir, "venv");
 const versionFile = path.join(dataDir, "installed-version");
@@ -316,6 +318,23 @@ function hostToolMessage(platform, missing) {
   return `Install them with the system package manager, for example:\n  sudo apt-get install -y ${packages.join(" ")}`;
 }
 
+function preserveLegacyState(appDir, stateDir, fsImpl = fs) {
+  const pairs = [
+    [path.join(appDir, "memory.json"), path.join(stateDir, "memory.json")],
+    [path.join(appDir, ".clogem", "session-history.jsonl"), path.join(stateDir, "session-history.jsonl")],
+  ];
+  for (const [from, to] of pairs) {
+    try {
+      if (fsImpl.existsSync(from) && !fsImpl.existsSync(to)) {
+        fsImpl.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+        fsImpl.copyFileSync(from, to);
+      }
+    } catch (_err) {
+      // Best effort: never block an update on state preservation.
+    }
+  }
+}
+
 function ensureHostTools() {
   const missing = missingHostTools(commandOnPath);
   if (!missing.length) {
@@ -391,6 +410,7 @@ async function ensureApp() {
   const python = ensurePython();
   ensureHostTools();
   fs.mkdirSync(dataDir, { recursive: true });
+  preserveLegacyState(appDir, stateDir);
   fs.rmSync(appDir, { recursive: true, force: true });
   fs.mkdirSync(appDir, { recursive: true });
   for (const name of ["clogem", ".ai", "pyproject.toml", "setup.py", "README.md"]) {
@@ -449,6 +469,7 @@ async function updateClogem() {
     fail("Could not update. Try: npm install -g @shywolf/clogem");
   }
   fs.rmSync(versionFile, { force: true });
+  preserveLegacyState(appDir, stateDir);
   fs.rmSync(appDir, { recursive: true, force: true });
   if (process.stdout.isTTY) {
     process.stdout.write("\x1b[38;2;190;85;85m  updated\x1b[0m\n");
@@ -483,6 +504,7 @@ if (require.main === module) {
 
 module.exports = {
   clogemDataDir,
+  preserveLegacyState,
   PYTHON_READY,
   findReadyPython,
   pythonCandidates,

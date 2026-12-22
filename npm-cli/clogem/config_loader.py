@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -26,21 +27,63 @@ _TOML_FIELD_ALIASES: Dict[str, str] = {
 }
 
 
-def _load_toml(path: Path) -> Dict[str, Any]:
-    if not path.is_file():
-        return {}
-    raw = path.read_bytes()
+def _toml_loads():
+    """Return a TOML ``loads`` callable (tomllib, else tomli) or None."""
     try:
         import tomllib
 
-        return tomllib.loads(raw.decode("utf-8"))
+        return tomllib.loads
     except ImportError:
-        try:
-            import tomli
+        pass
+    try:
+        import tomli
 
-            return tomli.loads(raw.decode("utf-8"))
-        except ImportError:
-            return {}
+        return tomli.loads
+    except ImportError:
+        return None
+
+
+def _read_toml(path: Path) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Return (data, problem). problem is a short reason without file contents."""
+    loads = _toml_loads()
+    if loads is None:
+        return {}, "TOML support unavailable: install tomli"
+    try:
+        raw = path.read_bytes()
+    except PermissionError:
+        return {}, "cannot read file (permission denied)"
+    except OSError:
+        return {}, "cannot read file"
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return {}, "file is not valid UTF-8"
+    try:
+        return loads(text), None
+    except Exception as exc:
+        m = re.search(r"line (\d+)", str(exc))
+        return {}, f"invalid TOML at line {m.group(1)}" if m else "invalid TOML"
+
+
+def _load_toml(path: Path) -> Dict[str, Any]:
+    if not path.is_file():
+        return {}
+    data, _problem = _read_toml(path)
+    return data
+
+
+def diagnose_config_files(cwd: Optional[str] = None) -> List[str]:
+    """One line per problem: "<label>: <path>: <reason>". Never includes file contents."""
+    problems: List[str] = []
+    for label, path in config_file_paths(cwd):
+        _data, problem = _read_toml(path)
+        if problem:
+            problems.append(f"{label}: {path}: {problem}")
+    return problems
+
+
+def config_problem_lines(cwd: Optional[str] = None) -> List[str]:
+    return [f"Config problem: {line}" for line in diagnose_config_files(cwd)]
 
 
 def config_file_paths(cwd: Optional[str] = None) -> List[Tuple[str, Path]]:
@@ -149,8 +192,8 @@ def load_settings(
     s = Settings(**{k: d[k] for k in Settings.__dataclass_fields__})  # type: ignore[arg-type]
 
     for label, path in config_file_paths(cwd):
-        data = _load_toml(path)
-        if data:
+        data, problem = _read_toml(path)
+        if problem is None and data:
             s = _merge_toml_into_settings(s, data, s.profile)
             sources.append(f"{label}:{path}")
 

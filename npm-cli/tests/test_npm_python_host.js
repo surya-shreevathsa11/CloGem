@@ -3,7 +3,13 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
 const {
+  clogemDataDir,
+  preserveLegacyState,
   findReadyPython,
   pythonCandidates,
   pythonInstallSpec,
@@ -96,4 +102,75 @@ test("macOS instructions never tell the user to run apt", () => {
   assert.match(scrubInstallLog("linux", DEBIAN_VENV_LOG), /apt install python3\.12-venv/);
   assert.equal(venvFailureNeedsPython(DEBIAN_VENV_LOG), true);
   assert.equal(venvFailureNeedsPython("No space left on device"), false);
+});
+
+test("CLOGEM_HOME overrides the OS data dir", () => {
+  assert.equal(clogemDataDir({ CLOGEM_HOME: "/custom/home" }, "linux"), "/custom/home");
+  assert.equal(clogemDataDir({ CLOGEM_HOME: "/custom/home" }, "darwin"), "/custom/home");
+  assert.equal(clogemDataDir({ CLOGEM_HOME: "  " }, "linux", "/h"), path.join("/h", ".local", "share", "clogem"));
+  assert.equal(
+    clogemDataDir({}, "darwin", "/h"),
+    path.join("/h", "Library", "Application Support", "clogem"),
+  );
+});
+
+function tmpDirs() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "clogem-state-"));
+  const appDir = path.join(root, "app");
+  const stateDir = path.join(root, "state");
+  fs.mkdirSync(path.join(appDir, ".clogem"), { recursive: true });
+  return { root, appDir, stateDir };
+}
+
+test("preserveLegacyState copies memory and journal", () => {
+  const { appDir, stateDir } = tmpDirs();
+  fs.writeFileSync(path.join(appDir, "memory.json"), '{"a":1}');
+  fs.writeFileSync(path.join(appDir, ".clogem", "session-history.jsonl"), "line\n");
+  preserveLegacyState(appDir, stateDir);
+  assert.equal(fs.readFileSync(path.join(stateDir, "memory.json"), "utf8"), '{"a":1}');
+  assert.equal(fs.readFileSync(path.join(stateDir, "session-history.jsonl"), "utf8"), "line\n");
+});
+
+test("preserveLegacyState never overwrites existing state", () => {
+  const { appDir, stateDir } = tmpDirs();
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, "memory.json"), "new");
+  fs.writeFileSync(path.join(appDir, "memory.json"), "old");
+  preserveLegacyState(appDir, stateDir);
+  assert.equal(fs.readFileSync(path.join(stateDir, "memory.json"), "utf8"), "new");
+});
+
+test("preserveLegacyState tolerates missing files and dirs", () => {
+  const { root, stateDir } = tmpDirs();
+  assert.doesNotThrow(() => preserveLegacyState(path.join(root, "nope"), stateDir));
+  assert.doesNotThrow(() => preserveLegacyState(path.join(root, "app"), stateDir));
+  assert.equal(fs.existsSync(path.join(stateDir, "memory.json")), false);
+});
+
+test("preserveLegacyState never throws on fs errors", () => {
+  const boom = {
+    existsSync: () => true,
+    mkdirSync: () => {
+      throw new Error("nope");
+    },
+    copyFileSync: () => {
+      throw new Error("nope");
+    },
+  };
+  assert.doesNotThrow(() => preserveLegacyState("/a", "/s", boom));
+});
+
+test("the launcher never deletes the state dir and preserves state before removing the app", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "npm", "bin", "clogem.js"), "utf8");
+  const calls = src.match(/fs\.rmSync\([^)]*\)/g) || [];
+  assert.ok(calls.length > 0);
+  for (const call of calls) {
+    assert.ok(!/stateDir|dataDir/.test(call), `rmSync must not target state: ${call}`);
+  }
+  const lines = src.split("\n");
+  lines.forEach((line, i) => {
+    if (line.includes("fs.rmSync(appDir")) {
+      assert.ok(lines[i - 1].includes("preserveLegacyState(appDir, stateDir)"), "preserve before rm");
+    }
+  });
 });

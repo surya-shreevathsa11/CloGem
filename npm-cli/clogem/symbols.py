@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from clogem.logging_utils import get_logger
+from clogem.paths import ensure_private_dir, repo_state_dir
 
 logger = get_logger(__name__)
 
@@ -43,10 +47,147 @@ def _looks_like_filename(mention: str) -> bool:
     return False
 
 
+CACHE_SCHEMA = 2
+_FINGERPRINT_FILE_CAP = 50_000
+_FINGERPRINT_PRUNE = frozenset(
+    {
+        ".git",
+        ".clogem",
+        "node_modules",
+        ".venv",
+        "venv",
+        "dist",
+        "build",
+        "__pycache__",
+        ".tox",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".pytest_cache",
+    }
+)
+
+
+@dataclass(frozen=True)
+class CtagsStatus:
+    available: bool
+    tool: Optional[str]
+    version: Optional[str]
+    json_supported: bool
+    hint: str
+
+
+def _install_hint() -> str:
+    if sys.platform.startswith("linux"):
+        return "Install universal-ctags: sudo apt-get install -y universal-ctags"
+    if sys.platform == "darwin":
+        return "Install universal-ctags: brew install universal-ctags"
+    return "Install universal-ctags (https://github.com/universal-ctags/ctags) and put it on PATH."
+
+
+def ctags_status(tool: Optional[str] = None) -> CtagsStatus:
+    """Detect a usable Universal Ctags with JSON output (capability, not just an executable)."""
+    hint = _install_hint()
+    candidates = [tool] if tool else ["universal-ctags", "ctags"]
+    found_any = False
+    last_version: Optional[str] = None
+    for cand in candidates:
+        if not shutil.which(cand):
+            continue
+        found_any = True
+        try:
+            proc = subprocess.run(
+                [cand, "--version"], capture_output=True, text=True, timeout=10
+            )
+        except Exception:
+            continue
+        out = (proc.stdout or "").strip()
+        version = out.splitlines()[0].strip() if out else ""
+        last_version = version or last_version
+        if proc.returncode != 0 or "Universal Ctags" not in out:
+            continue
+        json_ok = False
+        try:
+            feat = subprocess.run(
+                [cand, "--list-features"], capture_output=True, text=True, timeout=10
+            )
+            json_ok = any(
+                ln.split()[:1] == ["json"] for ln in (feat.stdout or "").splitlines()
+            )
+        except Exception:
+            json_ok = False
+        if not json_ok:
+            return CtagsStatus(
+                False,
+                cand,
+                version,
+                False,
+                f"{cand} was built without JSON support. {hint}",
+            )
+        return CtagsStatus(True, cand, version, True, "")
+    if found_any:
+        return CtagsStatus(
+            False,
+            None,
+            last_version,
+            False,
+            f"Found a ctags that is not Universal Ctags. {hint}",
+        )
+    return CtagsStatus(False, None, None, False, f"ctags not found. {hint}")
+
+
+def symbol_lookup_note(index) -> str:
+    """Why symbol lookups return nothing (e.g. ctags missing); '' when ctags works."""
+    if index is None:
+        return ""
+    try:
+        index.ensure_built()
+    except Exception:
+        pass
+    reason = getattr(index, "unavailable_reason", None)
+    if not reason:
+        return ""
+    return f"Symbol lookup unavailable: {reason}"
+
+
+def compute_repo_fingerprint(repo_root: str) -> str:
+    """Hash (relpath, size, mtime_ns) of files under the repo; stat only, never reads contents."""
+    root = os.path.realpath(repo_root)
+    entries: List[Tuple[str, int, int]] = []
+    capped = False
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _FINGERPRINT_PRUNE)
+        for fn in filenames:
+            if len(entries) >= _FINGERPRINT_FILE_CAP:
+                capped = True
+                break
+            full = os.path.join(dirpath, fn)
+            try:
+                st = os.lstat(full)
+            except OSError:
+                continue
+            entries.append((os.path.relpath(full, root), st.st_size, st.st_mtime_ns))
+        if capped:
+            break
+    entries.sort()
+    h = hashlib.sha256()
+    h.update(f"cap={_FINGERPRINT_FILE_CAP};capped={int(capped)}\n".encode())
+    for rel, size, mtime in entries:
+        h.update(f"{rel}\0{size}\0{mtime}\n".encode("utf-8", "surrogateescape"))
+    return h.hexdigest()
+
+
+def _is_within(path: str, root: str) -> bool:
+    try:
+        rp = os.path.realpath(path)
+        rr = os.path.realpath(root)
+        return os.path.commonpath([rp, rr]) == rr
+    except (ValueError, OSError):
+        return False
+
+
 def _default_cache_path(repo_root: str) -> str:
-    base = os.path.join(repo_root, ".clogem", "cache")
-    os.makedirs(base, exist_ok=True)
-    return os.path.join(base, "ctags_index.json")
+    base = ensure_private_dir(repo_state_dir(repo_root))
+    return os.path.join(str(base), "ctags_index.json")
 
 
 def _kind_points(kind: str) -> int:
@@ -106,6 +247,10 @@ class SymbolIndex:
         self.cache_path = cache_path or _default_cache_path(self.repo_root)
         self._tag_records = list(tag_records) if tag_records is not None else None
         self._ctags_tool = ctags_tool
+        self.unavailable_reason: Optional[str] = None
+
+    def _path_in_repo(self, path: str) -> bool:
+        return _is_within(path, self.repo_root)
 
     def _tool_candidates(self) -> List[str]:
         if self._ctags_tool:
@@ -152,19 +297,30 @@ class SymbolIndex:
             if not os.path.isabs(abs_path):
                 abs_path = os.path.join(self.repo_root, path)
 
-            if not os.path.isfile(abs_path):
+            if not self._path_in_repo(abs_path) or not os.path.isfile(abs_path):
                 continue
 
             out.append(TagMatch(name=name, path=os.path.realpath(abs_path), line=line_no, kind=kind))
         return out
 
-    def _load_from_cache(self) -> Optional[List[TagMatch]]:
+    def _load_from_cache(
+        self, fingerprint: str, ctags_version: str
+    ) -> Optional[List[TagMatch]]:
         try:
             if not os.path.isfile(self.cache_path):
                 return None
             with open(self.cache_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            items = data.get("tags") if isinstance(data, dict) else data
+            if not isinstance(data, dict):
+                return None
+            if (
+                data.get("schema") != CACHE_SCHEMA
+                or data.get("fingerprint") != fingerprint
+                or data.get("ctags") != ctags_version
+                or data.get("repo") != os.path.realpath(self.repo_root)
+            ):
+                return None
+            items = data.get("tags")
             if not isinstance(items, list):
                 return None
             out: List[TagMatch] = []
@@ -184,7 +340,7 @@ class SymbolIndex:
                 abs_path = path
                 if not os.path.isabs(abs_path):
                     abs_path = os.path.join(self.repo_root, path)
-                if not os.path.isfile(abs_path):
+                if not self._path_in_repo(abs_path) or not os.path.isfile(abs_path):
                     continue
                 out.append(TagMatch(name=name, path=os.path.realpath(abs_path), line=ln, kind=kind))
             return out
@@ -192,29 +348,57 @@ class SymbolIndex:
             logger.debug("Failed loading symbol cache: %s", self.cache_path, exc_info=True)
             return None
 
-    def _save_to_cache(self, tags: Sequence[TagMatch]) -> None:
+    def _save_to_cache(
+        self, tags: Sequence[TagMatch], fingerprint: str, ctags_version: str
+    ) -> None:
+        tmp_path = None
         try:
-            data = {"tags": [t.__dict__ for t in tags]}
-            with open(self.cache_path, "w", encoding="utf-8") as f:
+            data = {
+                "schema": CACHE_SCHEMA,
+                "fingerprint": fingerprint,
+                "ctags": ctags_version,
+                "repo": os.path.realpath(self.repo_root),
+                "tags": [t.__dict__ for t in tags],
+            }
+            cache_dir = os.path.dirname(self.cache_path) or "."
+            os.makedirs(cache_dir, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(dir=cache_dir, prefix=".ctags_index.", suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f)
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp_path, self.cache_path)
+            tmp_path = None
         except Exception:
             logger.debug("Failed saving symbol cache: %s", self.cache_path, exc_info=True)
             # Cache is best-effort; never fail symbol resolution for caching.
-            return
+        finally:
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     def ensure_built(self) -> List[TagMatch]:
         if self._tag_records is not None:
             return self._tag_records
 
-        cached = self._load_from_cache()
+        status = ctags_status(self._ctags_tool)
+        if not status.available or not status.tool:
+            self.unavailable_reason = status.hint or "universal-ctags is unavailable"
+            self._tag_records = []
+            return []
+        self.unavailable_reason = None
+        tool = status.tool
+        version = status.version or ""
+        fingerprint = compute_repo_fingerprint(self.repo_root)
+
+        cached = self._load_from_cache(fingerprint, version)
         if cached:
             self._tag_records = cached
             return cached
-
-        tool = self._find_ctags_tool()
-        if not tool:
-            self._tag_records = []
-            return []
 
         # universal-ctags produces JSON per line with --output-format=json.
         # We request extra `lineNumber` to allow snippet extraction.
@@ -234,14 +418,20 @@ class SymbolIndex:
                 text=True,
             )
             if proc.returncode != 0:
+                first = ((proc.stderr or "").strip().splitlines() or [""])[0][:200]
+                self.unavailable_reason = (
+                    f"ctags failed while indexing (exit {proc.returncode})"
+                    + (f": {first}" if first else "")
+                )
                 self._tag_records = []
                 return []
             tags = self._parse_ctags_json_lines(proc.stdout or "")
             self._tag_records = tags
-            self._save_to_cache(tags)
+            self._save_to_cache(tags, fingerprint, version)
             return tags
-        except Exception:
+        except Exception as exc:
             logger.debug("ctags execution failed for symbol index", exc_info=True)
+            self.unavailable_reason = f"ctags failed while indexing: {type(exc).__name__}"
             self._tag_records = []
             return []
 
@@ -283,6 +473,8 @@ class SymbolIndex:
         best_end = 1
 
         for cand in candidates:
+            if not self._path_in_repo(cand.path):
+                continue
             try:
                 with open(cand.path, "r", encoding="utf-8", errors="replace") as f:
                     lines = f.read().splitlines()
@@ -382,6 +574,8 @@ class SymbolIndex:
         best_end = 1
 
         for cand in use:
+            if not self._path_in_repo(cand.path):
+                continue
             try:
                 with open(cand.path, "r", encoding="utf-8", errors="replace") as f:
                     lines = f.read().splitlines()
