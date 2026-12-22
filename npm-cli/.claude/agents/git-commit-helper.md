@@ -115,7 +115,7 @@ Refs #17
 3. **Determine type**: Is this a feat, fix, refactor, test, etc.?
 4. **Check for issue reference**: Look at branch name or recent context for the GitHub issue number
 5. **Craft message**: Follow the format above exactly
-6. **Recommend workflow**: Advise whether to commit to main or use a branch
+6. **Recommend workflow**: Advise whether to commit to prod (the default branch) or use a branch
 
 ## Response Format
 
@@ -136,7 +136,7 @@ Refs #17
 
 ## Workflow Recommendation
 
-[Use feature branch / Commit to main]
+[Use feature branch / Commit to prod]
 
 **Reasoning:** [Why, based on change size and conventions]
 ```

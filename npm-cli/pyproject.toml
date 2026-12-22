@@ -8,6 +8,7 @@ version = "0.1.9"
 description = "Clogem CLI: Codex + Gemini workflow with validation and repo awareness"
 readme = "README.md"
 requires-python = ">=3.10"
+license = {text = "MIT"}
 authors = [
   {name = "surya-shreevathsa11"},
 ]
@@ -21,6 +22,11 @@ dependencies = [
   "anthropic>=0.40.0",
   "tomli>=2.0; python_version < \"3.11\"",
 ]
+
+[project.urls]
+Homepage = "https://github.com/surya-shreevathsa11/CloGem#readme"
+Issues = "https://github.com/surya-shreevathsa11/CloGem/issues"
+Source = "https://github.com/surya-shreevathsa11/CloGem"
 
 [project.optional-dependencies]
 vector = [

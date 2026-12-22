@@ -1,0 +1,66 @@
+name: Release
+
+# Publishing happens here, from a tag, so every published tarball can be traced to the commit it was
+# built from (npm provenance). See npm-cli/docs/releasing.md for the one-time npm setup and the checklist.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write   # create the GitHub release
+  id-token: write   # npm provenance (and trusted publishing) sign with this job's identity
+
+defaults:
+  run:
+    working-directory: npm-cli
+
+jobs:
+  publish:
+    name: Publish to npm with provenance
+    runs-on: ubuntu-latest
+    environment: npm-release   # lets you require a manual approval before anything is published
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: The tag must match the package version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${version}" >&2
+            exit 1
+          fi
+
+      - name: Run the tests
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest
+          python -m pytest -q -p no:cacheprovider
+          npm test
+
+      - name: Smoke test the tarball that will be published
+        run: python scripts/smoke_install.py
+
+      - name: Publish with provenance
+        run: npm publish --provenance --access public
+        env:
+          # Leave NPM_TOKEN unset if you use npm trusted publishing (no token needed).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create the GitHub release
+        run: gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

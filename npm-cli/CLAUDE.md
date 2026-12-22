@@ -14,7 +14,7 @@ The CLI in `npm-cli/` and the website in `web/` (private repo `surya-shreevathsa
 
 ### Git Operations
 - **Never push without explicit user consent.** Always ask first, every time.
-- **Never commit directly to main.** Always create a feature branch first.
+- **Never commit directly to `prod`** (the default branch). Always create a feature branch first.
 - **No AI attribution in commits.** No "Co-Authored-By: Claude" or similar lines.
 - **All commits must reference a GitHub issue** — add `Closes #N` or `Refs #N` in the commit body.
 - **Branch naming:** `feat/<summary>`, `fix/<summary>`, `chore/<summary>`
@@ -158,7 +158,7 @@ codex exec "You are scoping a task independently. Read GitHub issue #N: 'gh issu
 After implementation, before pushing, Claude invokes Codex to review:
 
 ```bash
-codex exec "You are reviewing implementation for GitHub issue #N. Run 'gh issue view N --repo surya-shreevathsa11/Clogem --json body,title' to read the scope. Run 'git diff main...HEAD' to see changes. Review the FULL implementation — trace changes through the codebase, not just the diff. Check: missed requirements, bugs, missing tests, security issues, over-engineering. Verify tests were added/updated. Run 'python -m pytest -q' to check tests pass. Categorize: BLOCKING (must fix) vs NON-BLOCKING (follow-up issue). Be specific — file paths and line numbers." --full-auto
+codex exec "You are reviewing implementation for GitHub issue #N. Run 'gh issue view N --repo surya-shreevathsa11/Clogem --json body,title' to read the scope. Run 'git diff prod...HEAD' to see changes. Review the FULL implementation — trace changes through the codebase, not just the diff. Check: missed requirements, bugs, missing tests, security issues, over-engineering. Verify tests were added/updated. Run 'python -m pytest -q' to check tests pass. Categorize: BLOCKING (must fix) vs NON-BLOCKING (follow-up issue). Be specific — file paths and line numbers." --full-auto
 ```
 
 #### Phase 4: Resolution (Claude <-> Codex iterate until APPROVED)
@@ -299,7 +299,7 @@ Refs #6
 ### Branching & Workflow
 
 - **Always create a feature branch** before any work: `feat/`, `fix/`, `chore/`
-- **Never commit directly to main**
+- **Never commit directly to `prod`** (the default branch)
 - **Branch naming:** `<type>/<short-description>` (e.g., `fix/strict-sandbox-return-value`)
 - **Short-lived branches:** merge within 24 hours, ideally <4 hours
 - **Delete branches immediately** after merging
