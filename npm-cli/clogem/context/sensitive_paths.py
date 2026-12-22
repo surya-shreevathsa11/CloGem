@@ -72,12 +72,19 @@ def is_safe_source_file(path: str, repo_root: str) -> bool:
     """True when ``path`` may be read as repo source.
 
     Any symlinked file is rejected (even one that stays inside the repo), and
-    the real path must resolve inside ``repo_root``, so a symlinked parent
-    directory pointing outside is rejected too.
+    the real path must resolve inside ``repo_root`` and equal the lexical path
+    under the real root, so a symlinked parent directory (outside or inside the
+    repo) is rejected too.
     """
     try:
         if os.path.islink(path):
             return False
-    except OSError:
+        root_real = os.path.realpath(repo_root)
+        lexical = os.path.normpath(os.path.join(root_real, os.path.relpath(os.path.abspath(path), os.path.abspath(repo_root))))
+        # Sensitive-path rules are lexical: a symlinked directory component (even
+        # one that stays inside the workspace, e.g. docs -> .git) is an alias.
+        if os.path.realpath(path) != lexical:
+            return False
+    except (OSError, ValueError):
         return False
     return is_within_repo(path, repo_root)

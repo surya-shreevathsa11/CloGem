@@ -44,3 +44,14 @@ def get_diff(old: str, new: str) -> str:
         lineterm="",
     )
     return "\n".join(diff)
+
+
+def resolve_written_paths(root: str, rels: List[str]) -> List[str]:
+    """Absolute paths for written files (relative ones are resolved against ``root``)."""
+    out: List[str] = []
+    for r in rels:
+        r = (r or "").strip().replace("\\", "/")
+        if not r:
+            continue
+        out.append(os.path.normpath(r if os.path.isabs(r) else os.path.join(root, r)))
+    return out

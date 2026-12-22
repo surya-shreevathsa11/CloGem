@@ -103,6 +103,8 @@ def _patch_ctags(monkeypatch, repo, calls):
     monkeypatch.setattr(symbols, "ctags_status", lambda *a, **k: _fake_status(True))
 
     def fake_run(cmd, **kw):
+        if cmd[0] == "git":  # scan-policy file listing; force the walk fallback
+            return subprocess.CompletedProcess(cmd, 128, stdout=b"", stderr=b"")
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, stdout=_ctags_out(repo), stderr="")
 
@@ -356,3 +358,65 @@ def test_ensure_built_success_leaves_reason_empty_and_clears_old(tmp_path, monke
     assert [t.name for t in idx.ensure_built()] == ["Foo"]
     assert not idx.unavailable_reason
     assert symbols.symbol_lookup_note(idx) == ""
+
+
+# ---- shared scan policy ---------------------------------------------------
+
+
+def _policy_repo(tmp_path: Path) -> Path:
+    repo = _repo(tmp_path)
+    (repo / ".clogemignore").write_text("ignored/\n", encoding="utf-8")
+    (repo / "ignored").mkdir()
+    (repo / "ignored" / "i.py").write_text("class Hidden: pass\n", encoding="utf-8")
+    (repo / ".env").write_text("A=1\n", encoding="utf-8")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules" / "n.js").write_text("x\n", encoding="utf-8")
+    return repo
+
+
+def test_fingerprint_ignores_ignored_and_sensitive_files(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / ".clogemignore").write_text("ignored/\n", encoding="utf-8")
+    f0 = compute_repo_fingerprint(str(repo))
+    (repo / "ignored").mkdir()
+    (repo / "ignored" / "i.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / ".env").write_text("A=1\n", encoding="utf-8")
+    (repo / "id_rsa").write_text("k\n", encoding="utf-8")
+    assert compute_repo_fingerprint(str(repo)) == f0
+    (repo / ".clogemignore").write_text("ignored/\n# changed\n", encoding="utf-8")
+    assert compute_repo_fingerprint(str(repo)) != f0
+
+
+def test_ctags_gets_only_policy_files_on_stdin(tmp_path, monkeypatch):
+    repo = _policy_repo(tmp_path)
+    monkeypatch.setattr(symbols, "ctags_status", lambda *a, **k: _fake_status(True))
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        if cmd[0] != "universal-ctags":  # git calls from the scan policy
+            return subprocess.CompletedProcess(cmd, 128, stdout=b"", stderr=b"")
+        seen["cmd"] = cmd
+        seen["input"] = kw.get("input")
+        return subprocess.CompletedProcess(cmd, 0, stdout=_ctags_out(repo), stderr="")
+
+    monkeypatch.setattr(symbols.subprocess, "run", fake_run)
+    assert [t.name for t in SymbolIndex(str(repo)).ensure_built()] == ["Foo"]
+    cmd = seen["cmd"]
+    assert "-R" not in cmd and "." not in cmd
+    assert cmd[cmd.index("-L") + 1] == "-"
+    assert "--output-format=json" in cmd
+    lines = seen["input"].splitlines()
+    assert lines == [".clogemignore", "a.py"]
+
+
+def test_ctags_not_run_when_no_files(tmp_path, monkeypatch):
+    repo = tmp_path / "empty"
+    repo.mkdir()
+    (repo / ".env").write_text("A=1\n", encoding="utf-8")
+    monkeypatch.setattr(symbols, "ctags_status", lambda *a, **k: _fake_status(True))
+
+    def fake_run(cmd, **kw):
+        raise AssertionError("ctags must not run")
+
+    monkeypatch.setattr(symbols.subprocess, "run", fake_run)
+    assert SymbolIndex(str(repo)).ensure_built() == []

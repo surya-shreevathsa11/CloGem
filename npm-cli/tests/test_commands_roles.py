@@ -38,7 +38,7 @@ def _ctx(console: _FakeConsole, role_provider_map: dict[str, str]) -> CommandCon
         _repo_root=lambda: ".",
         _select_test_cmd=lambda: None,
         _select_lint_cmd=lambda: None,
-        _run_local_command=lambda *_: (0, "", ""),
+        _run_local_command=lambda *_, **__: (0, "", ""),
         _parse_github_repo_ref=lambda *_: ("", "", ""),
         _github_repo_info=lambda *_: "",
         ensure_run_permissions=lambda: None,
@@ -141,3 +141,19 @@ def test_grok_model_command_sets_session_model():
     assert handled is True
     assert should_exit is False
     assert ctx.models["grok"] == "grok-4.3"
+
+
+def test_test_lint_run_need_word_boundary():
+    for task in ("/testfoo", "/lintx", "/rungit status"):
+        handled, _ = handle_pre_pipeline_command(task, _ctx(_FakeConsole(), {}))
+        assert handled is False, task
+
+
+def test_test_lint_run_exact_commands_still_handled():
+    calls = []
+    ctx = _ctx(_FakeConsole(), {})
+    ctx._run_local_command = lambda cmd, *_, **__: (calls.append(cmd) or (0, "", ""))
+    for task in ("/test", "/test -k x", "/lint", "/run git status", "/run\tgit status"):
+        handled, _ = handle_pre_pipeline_command(task, ctx)
+        assert handled is True, task
+    assert calls == ["git status", "git status"]

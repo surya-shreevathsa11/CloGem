@@ -18,6 +18,7 @@ All commands available in a `clogem` session, sorted alphabetically.
 | `clogem --role-provider ROLE=PROVIDER` | Map a role to a provider at startup (repeatable) | e.g. `--role-provider coder=claude reviewer=gemini` |
 | `clogem --validation-docker` | Prefer Docker sandbox for test/lint/typecheck | Pass the flag, or set `CLOGEM_VALIDATION_DOCKER=1` |
 | `clogem --verbose` | Enable INFO-level logging to stderr | Pass the flag, or set `CLOGEM_DEBUG=1` |
+| `clogem --workspace PATH` | Use PATH as the project folder instead of the current directory | Pass the flag, or set `CLOGEM_WORKSPACE`. An invalid path exits with code 2 |
 | `clogem-god-mode` | Alias entry point for `clogem --god-mode` | Install the package (`pip install -e .`) |
 | `clogem run <task>` | Run a single non-interactive task and exit | Built-in subcommand |
 | `clogem run --issue N <task>` | Link the run to GitHub issue N | Built-in subcommand flag |
@@ -107,7 +108,7 @@ Require user approval or `CLOGEM_ALLOW_LOCAL_COMMANDS=yes` (or god mode). Comman
 | Command | What it does | How to enable |
 |---------|-------------|---------------|
 | `/lint` | Run the detected lint command for the repo (ruff, eslint, etc.) | `CLOGEM_ALLOW_LOCAL_COMMANDS=yes` or god mode |
-| `/run <command>` | Run an arbitrary local shell command (allowlist and shell-operator restrictions apply) | `CLOGEM_ALLOW_LOCAL_COMMANDS=yes` or god mode |
+| `/run <command>` | Run an arbitrary local shell command (allowlist and shell-operator restrictions apply). Refused in a restricted folder | `CLOGEM_ALLOW_LOCAL_COMMANDS=yes` or god mode |
 | `/test` | Run the detected test command for the repo (pytest, npm test, etc.) | `CLOGEM_ALLOW_LOCAL_COMMANDS=yes` or god mode |
 
 ---
@@ -188,13 +189,15 @@ Require the `vector` optional dependency group (`pip install ".[vector]"`) and `
 | `CLOGEM_PLAN_TTL_HOURS` | `48` | How long `.clogem/plan.md` stays active before expiring |
 | `CLOGEM_ROLE_PROVIDER_MAP` | `""` | Startup role mapping, e.g. `coder=claude,reviewer=gemini` |
 | `CLOGEM_STREAM_OUTPUT` | `1` | Enable streaming token output to stdout (`0` to disable) |
+| `CLOGEM_WORKSPACE` | — | Project folder to use instead of the current directory (same as `--workspace`) |
+| `CLOGEM_WRITE_APPROVAL` | `session` | `session` asks once per session, `always` asks for every write, `off` never asks for ordinary files. Protected files are always asked. With `always` and no terminal, ordinary files are written only with `--yes` or god mode |
 | `CLOGEM_VALIDATION_DOCKER` | `0` | Use Docker sandbox for test/lint/typecheck |
 | `CLOGEM_VECTOR_RAG` | `0` | Enable semantic vector search in build context |
 | `CLOGEM_VECTOR_ALLOW_DOWNLOAD` | `0` | Allow a one-time download of the embedding model (never downloaded automatically) |
 | `CLOGEM_HOME` | OS default | Folder for the app, environment and state |
 | `CLOGEM_JOURNAL_MAX_DAYS` / `CLOGEM_JOURNAL_MAX_BYTES` | `90` / `5242880` | Session history retention |
 | `CLOGEM_LOG_KEEP_TURNS` | `20` | Per-turn traces kept in `.clogem/logs/turns/` |
-| `CLOGEM_PDF_OUTPUT_DIR` | current directory | Where generated PDFs are written; the folder may be anywhere, not just inside the project |
+| `CLOGEM_PDF_OUTPUT_DIR` | current directory | Where generated PDFs are written (default: the launch directory); the folder may be anywhere, not just inside the project |
 
 ---
 

@@ -225,6 +225,29 @@ When a new version is published, update from the terminal. This replaces the ins
 clogem update
 ```
 
+## Workspace and file safety
+
+Clogem works inside one **workspace** for the whole session. It is chosen once at startup and printed as the workspace line (the first startup line, unless configuration warnings are printed before it).
+
+| Kind | When | What happens |
+|---|---|---|
+| git | The folder is inside a git work tree | The workspace is the git root, even if you started in a subfolder. Files are written there |
+| plain | Any other normal folder, including a new empty project | Works the same, with a note `(not a git repository)` |
+| restricted | Your home directory itself, `/` or a drive root, system directories (`/etc`, `/usr`, `/bin`, `/var`, `/opt`, `/tmp`, `/home`, ...) and the folders under `/proc`, `/sys`, `/dev` and `/boot`, or a folder with more than 5000 entries | Chat only. `/build`, `/plan`, `/test`, `/lint`, `/run` and `/rag/*` are refused and nothing is scanned or written (traces go to Clogem's state folder, not into the folder). `/pdf`, `/ask`, `/research` and plain chat still work, and so do `@file` mentions |
+
+Subfolders of a restricted folder are fine (`~/projects/app` is a normal workspace). Nothing you answer can lift the restriction. To leave it, start Clogem from a project folder or pass `--workspace PATH` (or set `CLOGEM_WORKSPACE`). `/run`, `/test` and `/lint` run at the workspace root.
+
+**Writes.** Before anything is written Clogem shows what will change (file, new or modified, size, git status when available). Diffs are checked first and applied only after approval.
+
+- Ordinary files are asked once per session (`session`, the default). `--yes`, god mode and runs without a terminal write them without asking. With `CLOGEM_WRITE_APPROVAL=always`, a run **without a terminal** writes ordinary files only when `--yes` or god mode is set (it fails closed instead of asking).
+- Protected files are asked **every time**: `.git/`, `.github/`, `.circleci/`, `.husky/`, `.clogem/`, `.env*`, `.npmrc`, shell startup files, `.ssh`/`.aws` contents, lockfiles, `setup.py`, anything that looks like a secret, plus `package.json` and `pyproject.toml` when their scripts, entry points or build settings change. Without a terminal they are skipped and listed, never written; `--yes` and god mode never approve them.
+- Paths outside the workspace, symlinks, deletions and renames are always refused.
+- `CLOGEM_WRITE_APPROVAL`: `session` (default), `always` (ask for every write), `off` (never ask for ordinary files; protected files are still asked).
+- `CLOGEM_WRITE_DRY_RUN=1` prints what would be written and writes nothing.
+- `/pdf` is not a workspace write: it writes to the launch directory, or to `CLOGEM_PDF_OUTPUT_DIR` when set.
+
+**What Clogem reads.** Scans for context honour `.gitignore` (git folders use git itself) and a `.clogemignore` file in the workspace root. `.clogemignore` supports comments, `dir/`, a leading `/`, `*`, `?` and `**`; `!` negation is not supported. Dependency and build folders and sensitive files (keys, `.env`, credentials) are always skipped and cannot be un-ignored.
+
 ## Where Clogem keeps your data
 
 Clogem keeps your memory and history **outside** the app folder, so `clogem update` and reinstalls never delete them.

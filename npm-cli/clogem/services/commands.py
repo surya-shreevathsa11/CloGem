@@ -418,7 +418,9 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         console.print()
         return True, False
 
-    if task.startswith("/test"):
+    _first_tok = task.strip().split(None, 1)[0] if task.strip() else ""
+
+    if _first_tok == "/test":
         cmd = ctx._select_test_cmd()
         console.print()
         section_rule("Tests")
@@ -428,14 +430,14 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             )
             console.print()
             return True, False
-        rc, out, err = ctx._run_local_command(cmd, "tests")
+        rc, out, err = ctx._run_local_command(cmd, "tests", cwd=ctx._repo_root())
         if out.strip():
             console.print(out.strip())
         if rc != 0 and (err or "").strip():
             console.print(Text(err.strip()[:2000], style=LOG_WARN))
         return True, False
 
-    if task.startswith("/lint"):
+    if _first_tok == "/lint":
         cmd = ctx._select_lint_cmd()
         console.print()
         section_rule("Lint")
@@ -445,15 +447,15 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             )
             console.print()
             return True, False
-        rc, out, err = ctx._run_local_command(cmd, "lint")
+        rc, out, err = ctx._run_local_command(cmd, "lint", cwd=ctx._repo_root())
         if out.strip():
             console.print(out.strip())
         if rc != 0 and (err or "").strip():
             console.print(Text(err.strip()[:2000], style=LOG_WARN))
         return True, False
 
-    if task.startswith("/run"):
-        rest = task[len("/run") :].strip()
+    if _first_tok == "/run":
+        rest = task.strip()[len("/run") :].strip()
         if not rest:
             console.print(Text("Usage: /run <command + args>", style=MUTED))
             return True, False

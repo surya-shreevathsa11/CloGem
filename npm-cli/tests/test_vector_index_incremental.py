@@ -419,3 +419,19 @@ def test_query_drops_rows_with_escaping_paths(env, tmp_path):
     table.rows.append({"path": "/etc/passwd", "text": "secret"})
     paths = [r["path"] for r in idx.query("x")]
     assert paths == ["a.py"]
+
+
+def test_ignored_and_sensitive_files_never_reach_manifest_or_embedder(env):
+    repo, emb, _ = env
+    (repo / ".clogemignore").write_text("private/\n*.gen.py\n", encoding="utf-8")
+    (repo / "private").mkdir()
+    (repo / "private" / "p.py").write_text("IGNORED_DIR_MARK = 1\n")
+    (repo / "x.gen.py").write_text("IGNORED_GLOB_MARK = 1\n")
+    (repo / ".env").write_text("SENSITIVE_MARK=1\n")
+    (repo / "credentials.json").write_text('{"SENSITIVE_MARK2": 1}')
+    (repo / "ok.py").write_text("ok = 1\n")
+    idx = make(repo)
+    assert sorted(idx._current_manifest()) == ["ok.py"]
+    idx.query("anything")
+    joined = "\n".join(emb.embedded_texts)
+    assert "MARK" not in joined

@@ -73,7 +73,6 @@ async def async_main():
 
     from clogem.state.session_journal import SessionJournal
     from clogem.services.pdf_pipeline import PdfPipelineDeps, run_pdf_generation_pipeline, wants_pdf_handling
-    from clogem.safety.write_safety import apply_unified_diff_safely, plan_safe_writes
     from clogem.safety.command_policy import ALLOWED_EXECUTABLES, validate_local_command_args
     from clogem.providers.llm_clients import (
         claude_generate,
@@ -196,6 +195,12 @@ async def async_main():
             "Gemini uses --yolo, and local commands run without prompting. "
             "Equivalent to CLOGEM_GOD_MODE=1."
         ),
+    )
+    _ap.add_argument(
+        "--workspace",
+        metavar="PATH",
+        default=None,
+        help="Project folder to use instead of the current directory (or set CLOGEM_WORKSPACE).",
     )
 
     _subparsers = _ap.add_subparsers(dest="subcommand")
@@ -354,6 +359,22 @@ async def async_main():
     for _problem in _config_problem_lines(os.getcwd()):
         console.print(Text(_problem, style=LOG_WARN))
 
+    from clogem.safety.workspace import resolve_workspace as _resolve_workspace
+
+    try:
+        workspace = _resolve_workspace(
+            os.getcwd(), explicit=getattr(_args, "workspace", None) or None
+        )
+    except ValueError as _ws_err:
+        console.print(Text(str(_ws_err), style=LOG_ERR))
+        raise SystemExit(2)
+    console.print(
+        Text(workspace.describe(), style=LOG_WARN if workspace.kind == "restricted" else MUTED),
+        soft_wrap=True,
+    )
+    workspace_restricted = workspace.kind == "restricted"
+    write_approval_state: dict = {}
+
     if settings.god_mode:
         console.print()
         console.print(Text("  god mode", style="#c47a6e"), end="")
@@ -455,7 +476,8 @@ async def async_main():
 
     def _mention_roots_list() -> List[str]:
         roots: List[str] = []
-        for r in (os.getcwd(),):
+        _cands = (workspace.launch_dir,) if workspace_restricted else (workspace.root, workspace.launch_dir)
+        for r in _cands:
             try:
                 rp = os.path.realpath(r)
                 if os.path.isfile(rp):
@@ -578,13 +600,57 @@ async def async_main():
         return raw.decode("utf-8", errors="replace")
 
     def _dir_listing_for_mention(path: str, max_entries: int) -> str:
+        from clogem.context.sensitive_paths import EXCLUDED_DIR_NAMES, is_sensitive_relpath
+
         lines: List[str] = []
         base = os.path.realpath(path)
+        _ws = os.path.realpath(workspace.root)
+        inside = base == _ws or base.startswith(_ws + os.sep)
+        if inside and not workspace_restricted:
+            from clogem.context.ignore import iter_workspace_files
+
+            tree: Dict[str, Tuple[Set[str], Set[str]]] = {"": (set(), set())}
+            for fp in iter_workspace_files(base):
+                parts = os.path.relpath(fp, base).replace(os.sep, "/").split("/")
+                if len(parts) > 4:
+                    parts = parts[:4]
+                    leaf_is_dir = True
+                else:
+                    leaf_is_dir = False
+                cur = ""
+                for i, name in enumerate(parts):
+                    last = i == len(parts) - 1
+                    d, f = tree.setdefault(cur, (set(), set()))
+                    if last and not leaf_is_dir:
+                        f.add(name)
+                    else:
+                        d.add(name)
+                        nxt = f"{cur}/{name}" if cur else name
+                        tree.setdefault(nxt, (set(), set()))
+                    cur = f"{cur}/{name}" if cur else name
+
+            stack = [""]
+            while stack:
+                cur = stack.pop()
+                d, f = tree[cur]
+                for name in sorted(d):
+                    rel = f"{cur}/{name}" if cur else name
+                    lines.append(rel + "/")
+                    if len(lines) >= max_entries:
+                        return "\n".join(lines) + "\n[directory listing truncated]"
+                for name in sorted(f):
+                    lines.append(f"{cur}/{name}" if cur else name)
+                    if len(lines) >= max_entries:
+                        return "\n".join(lines) + "\n[directory listing truncated]"
+                stack.extend(f"{cur}/{n}" if cur else n for n in sorted(d, reverse=True))
+            return "\n".join(lines) if lines else "(empty directory)"
+
         for root, dirs, files in os.walk(base):
             depth = root[len(base) :].count(os.sep)
             if depth > 3:
                 dirs[:] = []
                 continue
+            dirs[:] = [d for d in dirs if d not in EXCLUDED_DIR_NAMES]
             dirs.sort()
             files.sort()
             for name in dirs:
@@ -596,6 +662,8 @@ async def async_main():
             for name in files:
                 fp = os.path.join(root, name)
                 rel = os.path.relpath(fp, base)
+                if is_sensitive_relpath(rel):
+                    continue
                 lines.append(rel)
                 if len(lines) >= max_entries:
                     return "\n".join(lines) + "\n[directory listing truncated]"
@@ -1295,23 +1363,11 @@ async def async_main():
         return any(x in raw for x in forbidden)
 
     def _repo_root() -> str:
-        # Prefer git to find a stable workspace root.
-        try:
-            proc = subprocess.run(
-                ["git", "rev-parse", "--show-toplevel"],
-                capture_output=True,
-                text=True,
-                cwd=os.getcwd(),
-            )
-            if proc.returncode == 0 and (proc.stdout or "").strip():
-                return proc.stdout.strip()
-        except Exception:
-            pass
-        return os.getcwd()
+        return workspace.root
 
     _RUN_ALLOW_EXECUTABLES = set(ALLOWED_EXECUTABLES)
 
-    def _run_local_command(cmd_raw: str, label: str) -> Tuple[int, str, str]:
+    def _run_local_command(cmd_raw: str, label: str, cwd: Optional[str] = None) -> Tuple[int, str, str]:
         ensure_run_permissions()
         if not run_permissions.get("granted"):
             return 1, "", "Local command execution denied by user permission."
@@ -1327,7 +1383,7 @@ async def async_main():
         if not ok:
             return 1, "", reason
 
-        proc = _run_proc(args, cwd=_repo_root())
+        proc = _run_proc(args, cwd=cwd or _repo_root())
         return proc.returncode, proc.stdout or "", proc.stderr or ""
 
     def _read_json_file(path: str) -> Optional[dict]:
@@ -2968,97 +3024,59 @@ Return project edits as:
 
     def write_files(files, unified_diff_text: str = "") -> Dict[str, str]:
         """
-        Safe writer for model outputs:
-        - unified diff patches for existing files
-        - FILE: blocks for new files / full-file writes
+        Safe writer for model outputs (FILE: blocks and unified diffs):
+        plan -> review/approval -> atomic apply.
         Returns {written_relative_path: content}.
         """
+        from clogem.safety.write_review import approval_mode_from_env, review_and_decide
+        from clogem.safety.write_safety import apply_planned_writes, plan_writes
+
         repo_root = _repo_root()
-        plan = plan_safe_writes(repo_root=repo_root, file_map=files)
+        plan = plan_writes(repo_root, files, unified_diff_text)
+        for err in plan.errors:
+            console.print(Text(f"[clogem] Patch warning: {err}", style=LOG_WARN))
 
         dry_run = (
             os.environ.get("CLOGEM_WRITE_DRY_RUN", "").strip().lower()
             in ("1", "true", "yes", "on")
         )
-        approval_required = (
-            os.environ.get("CLOGEM_WRITE_APPROVAL", "").strip().lower()
-            in ("1", "true", "yes", "on")
-        )
-
-        allowed = [p for p in plan if p.allowed]
-        blocked = [p for p in plan if not p.allowed]
-        for b in blocked:
-            console.print(
-                Text(
-                    f"[clogem] Blocked model write '{b.original_name}': {b.reason}",
-                    style=LOG_WARN,
-                )
-            )
-
-        written: Dict[str, str] = {}
-
-        # Apply unified diff first (existing files), best-effort.
-        if (unified_diff_text or "").strip():
-            diff_written, diff_errors = apply_unified_diff_safely(
-                repo_root=repo_root,
-                diff_text=unified_diff_text,
-            )
-            for pth in sorted(diff_written.keys()):
-                _say(f"  [ok] patched {pth}")
-            for err in diff_errors:
-                console.print(Text(f"[clogem] Patch warning: {err}", style=LOG_WARN))
-            written.update(diff_written)
-
-        if not allowed:
-            return written
-
         if dry_run:
             console.print(Text("[clogem] Dry-run mode: no files were written.", style=LOG_WARN))
-            for p in allowed:
-                try:
-                    rel = os.path.relpath(p.target_path, repo_root)
-                except ValueError:
-                    rel = p.target_path
-                _say(f"  [dry-run] {rel}")
-            return written
+            for it in plan.items:
+                if it.kind != "blocked":
+                    _say(f"  [dry-run] {it.rel}")
+            return {}
 
-        if approval_required:
-            if not sys.stdin.isatty():
-                console.print(
-                    Text(
-                        "[clogem] Non-interactive session + CLOGEM_WRITE_APPROVAL=1: skipping writes.",
-                        style=LOG_WARN,
-                    )
-                )
-                return written
-            console.print()
-            section_rule("Write approval")
-            console.print(Text(f"About to write {len(allowed)} file(s) under repo root:", style=MUTED))
-            for p in allowed[:30]:
-                try:
-                    rel = os.path.relpath(p.target_path, repo_root)
-                except ValueError:
-                    rel = p.target_path
-                console.print(Text(f" - {rel}", style=MUTED))
-            if len(allowed) > 30:
-                console.print(Text(f" ... and {len(allowed) - 30} more", style=MUTED))
-            ans = console.input(Text("Proceed with writes? [y/N]: ", style=TITLE)).strip().lower()
-            if ans not in ("y", "yes"):
-                console.print(Text("[clogem] Write approval denied; skipping writes.", style=LOG_WARN))
-                return written
-        for p in allowed:
-            content = files.get(p.original_name, "")
-            parent = os.path.dirname(p.target_path) or repo_root
-            os.makedirs(parent, exist_ok=True)
-            with open(p.target_path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(content)
+        def _input_fn(prompt: str) -> str:
             try:
-                rel = os.path.relpath(p.target_path, repo_root)
-            except ValueError:
-                rel = p.target_path
-            written[rel.replace("\\", "/")] = content
-            _say(f"  [ok] wrote {rel}")
-        session.record_written(list(written.keys()))
+                return input(prompt)
+            except EOFError:
+                return ""
+
+        def _review_say(msg: str) -> None:
+            warn = any(k in msg for k in ("PROTECTED", "protected", "skipp", "Blocked", "blocked"))
+            console.print(Text(msg, style=LOG_WARN if warn else MUTED))
+
+        approved, _skipped = review_and_decide(
+            plan,
+            repo_root=repo_root,
+            interactive=sys.stdin.isatty(),
+            assume_yes=bool(session.run_auto_yes),
+            god_mode=bool(settings.god_mode),
+            approval_mode=approval_mode_from_env(os.environ.get("CLOGEM_WRITE_APPROVAL")),
+            session_state=write_approval_state,
+            input_fn=_input_fn,
+            say=_review_say,
+        )
+        written, errors = apply_planned_writes(repo_root, approved)
+        for err in errors:
+            console.print(Text(f"[clogem] Write warning: {err}", style=LOG_WARN))
+        source_by_rel = {it.rel: it.source for it in approved}
+        for rel in written:
+            verb = "patched" if source_by_rel.get(rel) == "diff" else "wrote"
+            _say(f"  [ok] {verb} {rel}")
+        if written:
+            session.record_written(list(written.keys()))
         return written
 
     def _pick_entry(paths: List[str], preferred_basenames: List[str]) -> str:
@@ -3066,7 +3084,7 @@ Return project edits as:
 
     def run_written_artifacts(files: dict) -> None:
         """Run by extension (internal only): .py, .js, then open .html — generic UI copy."""
-        paths = [p.strip() for p in files if p.strip()]
+        paths = artifact_helpers.resolve_written_paths(_repo_root(), [p for p in files])
         if not paths:
             return
 
@@ -3281,7 +3299,7 @@ Return project edits as:
             from clogem.safety.workspace import is_plausible_project_root
 
             _warm_root = _repo_root()
-            if is_plausible_project_root(_warm_root):
+            if not workspace_restricted and is_plausible_project_root(_warm_root):
                 threading.Thread(
                     target=_warm_vector_index,
                     args=(_warm_root,),
@@ -3379,6 +3397,28 @@ Return project edits as:
 
             _begin_turn({"task_preview": task[:80]})
             _turn_started = True
+
+            if workspace_restricted:
+                _tl_parts = task.split(None, 1)
+                _tok = _tl_parts[0].lower() if _tl_parts else ""
+                _restricted_cmd = (
+                    _tok
+                    if _tok.startswith(("/build", "/plan", "/test", "/lint", "/run", "/rag/"))
+                    else None
+                )
+                if _restricted_cmd:
+                    console.print(
+                        Text(
+                            f"This folder is restricted ({workspace.reason}); {_restricted_cmd} "
+                            "is unavailable. Start Clogem from a project folder or pass "
+                            "--workspace PATH.",
+                            style=LOG_WARN,
+                        ),
+                        soft_wrap=True,
+                    )
+                    if _single_run_mode:
+                        break
+                    continue
 
             # Build CommandContext once and reuse for both sync and async handlers
             _cmd_ctx = CommandContext(
@@ -4438,7 +4478,10 @@ NEW:
         finally:
             if _turn_started:
                 _tr = _end_turn()
-                _trace_path = _write_last_turn(_tr, settings.log_dir)
+                _trace_path = _write_last_turn(
+                    _tr,
+                    os.path.join(str(_state), "logs") if workspace_restricted else settings.log_dir,
+                )
                 _turn_started = False
                 # Record this turn in the session journal for /resume
                 if task:

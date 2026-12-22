@@ -11,6 +11,7 @@ import tempfile
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from clogem.context.ignore import iter_workspace_files
 from clogem.core.logging_utils import get_logger
 from clogem.core.paths import ensure_private_dir, repo_state_dir
 
@@ -49,22 +50,6 @@ def _looks_like_filename(mention: str) -> bool:
 
 CACHE_SCHEMA = 2
 _FINGERPRINT_FILE_CAP = 50_000
-_FINGERPRINT_PRUNE = frozenset(
-    {
-        ".git",
-        ".clogem",
-        "node_modules",
-        ".venv",
-        "venv",
-        "dist",
-        "build",
-        "__pycache__",
-        ".tox",
-        ".mypy_cache",
-        ".ruff_cache",
-        ".pytest_cache",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -154,20 +139,15 @@ def compute_repo_fingerprint(repo_root: str) -> str:
     root = os.path.realpath(repo_root)
     entries: List[Tuple[str, int, int]] = []
     capped = False
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _FINGERPRINT_PRUNE)
-        for fn in filenames:
-            if len(entries) >= _FINGERPRINT_FILE_CAP:
-                capped = True
-                break
-            full = os.path.join(dirpath, fn)
-            try:
-                st = os.lstat(full)
-            except OSError:
-                continue
-            entries.append((os.path.relpath(full, root), st.st_size, st.st_mtime_ns))
-        if capped:
+    for full in iter_workspace_files(root):
+        if len(entries) >= _FINGERPRINT_FILE_CAP:
+            capped = True
             break
+        try:
+            st = os.lstat(full)
+        except OSError:
+            continue
+        entries.append((os.path.relpath(full, root), st.st_size, st.st_mtime_ns))
     entries.sort()
     h = hashlib.sha256()
     h.update(f"cap={_FINGERPRINT_FILE_CAP};capped={int(capped)}\n".encode())
@@ -402,18 +382,29 @@ class SymbolIndex:
 
         # universal-ctags produces JSON per line with --output-format=json.
         # We request extra `lineNumber` to allow snippet extraction.
+        # Only the shared scan policy's file set is indexed (fed on stdin).
+        root = os.path.realpath(self.repo_root)
+        rels = [
+            os.path.relpath(p, root).replace(os.sep, "/")
+            for p in iter_workspace_files(root)
+            if "\n" not in p
+        ]
+        if not rels:
+            self._tag_records = []
+            return []
         cmd = [
             tool,
-            "-R",
             "--output-format=json",
             "--fields=+n",
-            ".",
+            "-L",
+            "-",
         ]
 
         try:
             proc = subprocess.run(
                 cmd,
                 cwd=self.repo_root,
+                input="\n".join(rels) + "\n",
                 capture_output=True,
                 text=True,
             )

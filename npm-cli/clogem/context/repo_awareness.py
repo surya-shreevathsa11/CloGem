@@ -6,11 +6,8 @@ import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
-from clogem.context.sensitive_paths import (
-    EXCLUDED_DIR_NAMES,
-    is_safe_source_file,
-    is_sensitive_relpath,
-)
+from clogem.context.ignore import iter_workspace_files
+from clogem.context.sensitive_paths import EXCLUDED_DIR_NAMES, is_safe_source_file
 
 _DEFAULT_EXCLUDE_DIRS = {
     ".git",
@@ -117,24 +114,12 @@ def iter_source_files(
     Yield absolute file paths for likely source files.
     """
     exclude_dirs = (exclude_dirs or set(_DEFAULT_EXCLUDE_DIRS)) | set(EXCLUDED_DIR_NAMES)
-    for root, dirs, files in os.walk(repo_root):
-        # Mutate dirs in-place to prune traversal.
-        dirs[:] = [d for d in dirs if d not in exclude_dirs]
-        for name in files:
-            ext = os.path.splitext(name)[1].lower()
-            if ext not in _SOURCE_EXTS:
-                continue
-            fp = os.path.join(root, name)
-            if is_sensitive_relpath(os.path.relpath(fp, repo_root)):
-                continue
-            if not is_safe_source_file(fp, repo_root):
-                continue
-            try:
-                if os.path.getsize(fp) > max_bytes_per_file:
-                    continue
-            except OSError:
-                continue
-            yield fp
+    yield from iter_workspace_files(
+        repo_root,
+        include_exts=_SOURCE_EXTS,
+        exclude_dir_names=exclude_dirs,
+        max_bytes_per_file=max_bytes_per_file,
+    )
 
 
 def relpath_under_repo(repo_root: str, abs_path: str) -> str:

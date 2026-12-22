@@ -29,7 +29,7 @@ class CommandContext:
     _repo_root: Callable[[], str]
     _select_test_cmd: Callable[[], Optional[str]]
     _select_lint_cmd: Callable[[], Optional[str]]
-    _run_local_command: Callable[[str, str], Tuple[int, str, str]]
+    _run_local_command: Callable[..., Tuple[int, str, str]]
     _parse_github_repo_ref: Callable[[str], Tuple[str, str, str]]
     _github_repo_info: Callable[[str, str], str]
     ensure_run_permissions: Callable[[], None]
