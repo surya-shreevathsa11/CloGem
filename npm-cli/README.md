@@ -108,11 +108,10 @@ Clogem is optimized for engineering quality on larger tasks by adding review and
 - **Standalone:** mixed prompts can jump into implementation too early.
 - **Clogem:** a normal message is a conversation. `/build` is the command that writes project files.
 
-### 3) Specialized Frontend Stage (Stitch)
+### 3) Frontend Rules for UI-heavy Builds
 
-- **Standalone:** strong general-purpose UI generation, but no dedicated design handoff stage.
-- **Clogem:** UI-heavy tasks can route through Stitch adapters/manual handoff first, then continue with the normal build/review/improve pipeline.
-- Includes clipboard-assisted handoff in manual Stitch mode when available.
+- **Standalone:** strong general-purpose UI generation, but no consistent quality bar for markup, accessibility or responsiveness.
+- **Clogem:** when a `/build` names a frontend toolchain (Tailwind, React, Vue, ...), strict rules from `.ai/FRONTEND.md` (semantic HTML, accessibility, responsive CSS, restrained visual style) are added to the prompts, and the visual review checks the result.
 
 ### 4) Persistent Context + Managed Memory
 
@@ -150,19 +149,15 @@ ai_automation/
 │
 ├── clogem/
 │   ├── cli.py
-│   ├── stitch/
-│   │   ├── __init__.py
-│   │   ├── adapters.py
-│   │   ├── detection.py
-│   │   └── prompt_builder.py
+│   ├── frontend_detection.py
 │   └── __init__.py
 ├── tests/
-│   └── test_stitch.py
+│   └── test_frontend_detection.py
 │
 ├── .ai/
 │   ├── CODEX.md
 │   ├── GEMINI.md
-│   └── STITCH_WEBSITE.md
+│   └── FRONTEND.md
 │
 ├── setup.py
 ├── README.md
@@ -880,21 +875,11 @@ Paths must resolve under the **repo root**, your **current working directory**, 
 
 Optional limits: `CLOGEM_AT_MAX_FILE_BYTES` (default `400000`), `CLOGEM_AT_MAX_TOTAL_CHARS` (default `120000`) for the whole attachment block.
 
-### Google Stitch (UI-heavy frontend tasks)
+### Frontend rules (UI-heavy frontend tasks)
 
-For **frontend-first** builds (websites, landing pages, dashboards, HTML/CSS/JS UIs), clogem can run a **Stitch stage** *before* the usual Codex draft → Gemini review → Codex improve loop:
+For **frontend-heavy** `/build` tasks (for example a prompt that names Tailwind, React, Vue, Svelte, or asks for an HTML/CSS/JS UI), clogem adds the strict rules in `.ai/FRONTEND.md` to the draft, fix and review prompts: semantic HTML, keyboard and screen-reader accessibility, mobile-first responsive CSS, a small consistent visual system, and surgical edits when you provide existing markup.
 
-1. **Detect** a UI-heavy task from your prompt (heuristic).
-2. **Try adapters** in order: optional CLI → optional HTTP → optional browser stub (off by default) → **manual handoff**.
-3. **Fold** any Stitch output (or your export) into the Codex/Gemini prompts, plus strict rules from `.ai/STITCH_WEBSITE.md`.
-4. **Non-frontend** tasks are unchanged.
-
-Stitch runs only on `/build`. A plain question stays a conversation. Use `/build` when you want the implementation written into the project.
-
-**Disable** the Stitch stage entirely: `CLOGEM_STITCH=0` or `clogem --no-stitch`.
-
-**Manual mode** (default when no adapter succeeds): clogem prints a ready-to-paste **Stitch prompt**, then asks for your **exported HTML/CSS** (paste or `@path`). Non-interactive stdin skips the paste step; use `CLOGEM_STITCH_CLI` or `CLOGEM_STITCH_HTTP_URL` instead.
-When available, clogem also copies the generated Stitch prompt to your clipboard automatically (uses `pyperclip` if installed, else tkinter fallback).
+Generic requests such as "build a landing page" are handled by the normal pipeline; the strict rules apply only when you name a frontend toolchain. Rules apply only on `/build`. A plain question stays a conversation.
 
 ### Multimodal UI Validation (Vision Pass)
 
@@ -914,25 +899,11 @@ Requirements for screenshot capture:
 - `pip install playwright`
 - `playwright install chromium`
 
-#### Stitch MCP (`stitch-mcp` on npm)
-
-The community **stitch-mcp** package is an MCP **server** that talks to Google’s Stitch API (with `gcloud` auth). Clogem acts as a minimal MCP **client** over stdio and calls the generate tool automatically for frontend tasks (unless you disable MCP):
-
-1. Install **Google Cloud SDK**, run `gcloud auth application-default login`, and set `**GOOGLE_CLOUD_PROJECT`** (see the [stitch-mcp README](https://www.npmjs.com/package/stitch-mcp)).
-2. Install **Node.js** so `**npx`** is available.
-3. (Optional) Override defaults if needed: `CLOGEM_STITCH_MCP_CMD=npx` and `CLOGEM_STITCH_MCP_ARGS=-y stitch-mcp`.
-4. Run a frontend-style task in clogem; the adapter chain will try **CLI → MCP → HTTP → manual**.
-5. To disable MCP explicitly: `CLOGEM_STITCH_MCP=0`.
-
-If MCP fails (auth, API, or tool schema), clogem **falls back** to manual export as before. Tool name defaults to `generate_screen_from_text`; override with `CLOGEM_STITCH_MCP_TOOL` if your server exposes a different name.
-
-There is **no guaranteed public Stitch API** in clogem: integration is **pluggable** via env vars (see table below). Validity of any HTTP/CLI tool is **your** responsibility.
-
 ---
 
 ## Deep MCP Plugin Integration
 
-Beyond Stitch, Clogem can connect to external MCP tool servers (Jira, Sentry, Datadog, DB schema, custom tools).
+Clogem can connect to external MCP tool servers (Jira, Sentry, Datadog, DB schema, custom tools).
 
 ### Plugin configuration
 
@@ -1053,21 +1024,6 @@ pip install ".[vector]"
 | `CLOGEM_VECTOR_REBUILD`              | `1`/`0` — rebuild the local vector index (default `0`)                                                                                           |
 | `CLOGEM_VECTOR_TOP_K`                | Number of semantic matches to inject (default `8`)                                                                                               |
 | `CLOGEM_VECTOR_CHUNK_CHARS`          | Chunk size for embedding (default `2500`)                                                                                                        |
-| `CLOGEM_STITCH`                      | `1` (default) / `0` — enable or disable the Stitch stage for UI-heavy tasks                                                                      |
-| `CLOGEM_STITCH_CLI`                  | Optional: executable for a Stitch adapter (stdin sends the prompt unless `CLOGEM_STITCH_CLI_STDIN=0` + temp file)                                 |
-| `CLOGEM_STITCH_CLI_ARGS`             | Extra argv appended after the CLI command                                                                                                        |
-| `CLOGEM_STITCH_CLI_STDIN`            | `1` (default) / `0` — pass prompt on stdin vs temp file path as last arg                                                                         |
-| `CLOGEM_STITCH_HTTP_URL`             | Optional: HTTP endpoint for JSON `{ "prompt": "..." }` (customize body with `CLOGEM_STITCH_HTTP_BODY`)                                            |
-| `CLOGEM_STITCH_HTTP_TOKEN`           | Optional `Authorization: Bearer` for HTTP adapter                                                                                                |
-| `CLOGEM_STITCH_TIMEOUT_SEC`          | Timeout for CLI/HTTP Stitch attempts (default `300`)                                                                                             |
-| `CLOGEM_STITCH_BROWSER`              | `1` to acknowledge browser automation (not implemented; kept off by default)                                                                     |
-| `CLOGEM_STITCH_MCP`                  | MCP stdio client toggle for `npx stitch-mcp` (default: **enabled**; set `0`/`false` to disable)                                                  |
-| `CLOGEM_STITCH_MCP_CMD`              | Command to launch MCP server (default `npx`)                                                                                                     |
-| `CLOGEM_STITCH_MCP_ARGS`             | Args for the server (default `-y stitch-mcp`)                                                                                                    |
-| `CLOGEM_STITCH_MCP_TOOL`             | MCP tool name (default `generate_screen_from_text`)                                                                                              |
-| `CLOGEM_STITCH_MCP_PROMPT_KEY`       | JSON argument key for the prompt (default `prompt`)                                                                                              |
-| `CLOGEM_STITCH_MCP_TOOL_ARGS_JSON`   | Optional extra JSON object merged into tool `arguments`                                                                                          |
-| `CLOGEM_STITCH_MCP_TIMEOUT_SEC`      | Max seconds for the MCP round-trip (default `300`)                                                                                               |
 | `CLOGEM_MCP_JIRA_CMD`                | MCP server command for Jira plugin alias                                                                                                         |
 | `CLOGEM_MCP_JIRA_ARGS`               | Args for Jira MCP server command                                                                                                                 |
 | `CLOGEM_MCP_SENTRY_CMD`              | MCP server command for Sentry plugin alias                                                                                                       |

@@ -121,15 +121,9 @@ On `/build`, Clogem can execute repo checks and feed failures into correction pa
 - Optional Docker-preferred validation mode
 - Strict mode behavior configurable through env
 
-## 12) Frontend-first Stitch stage
+## 12) Frontend rules
 
-For UI-heavy tasks, Clogem can run Stitch integration before the standard code loop.
-
-- Adapter chain supports CLI, MCP, HTTP, and manual fallback
-- Manual fallback remains available when integrations fail
-- Can include clipboard-assisted prompt handoff
-
-This is designed to improve UI scaffolding quality in frontend-heavy prompts.
+For `/build` tasks that name a frontend toolchain (Tailwind, React, Vue, ...), Clogem adds the strict rules in `.ai/FRONTEND.md` (semantic HTML, accessibility, responsive CSS, a consistent visual system) to the build prompts.
 
 ## 13) Visual review (frontend)
 
@@ -141,7 +135,7 @@ For frontend outputs, Clogem can run screenshot-based review:
 
 ## 14) MCP plugin ecosystem
 
-Beyond Stitch, Clogem can call external MCP servers:
+Clogem can call external MCP servers:
 
 - Built-in aliases for providers like Jira/Sentry/Datadog/DB schema
 - Custom plugin registry via JSON env config

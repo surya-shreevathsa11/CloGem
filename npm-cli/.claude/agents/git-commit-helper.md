@@ -38,7 +38,7 @@ You analyze git changes and craft commit messages following Clogem's conventions
 The scope is the module or area affected. Use the clogem module name:
 
 - `cli`, `llm-clients`, `routing`, `pipeline`, `commands`
-- `stitch`, `graph`, `symbols`, `repo-awareness`, `vector-index`
+- `frontend`, `graph`, `symbols`, `repo-awareness`, `vector-index`
 - `validation`, `mcp`, `command-policy`, `git-context`
 - `pdf-tools`, `task-intent`, `visual-review`, `write-safety`
 - `config` (for configuration/settings changes)
@@ -103,7 +103,7 @@ Refs #6
 test(routing): add edge case tests for secondary classifier fallback
 
 Cover: classifier timeout, empty response, BUILD override when
-stitch-heavy, and prerequisite-first interaction.
+frontend-heavy, and prerequisite-first interaction.
 
 Refs #17
 ```

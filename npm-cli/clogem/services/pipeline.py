@@ -2,105 +2,16 @@ from __future__ import annotations
 
 import os
 import re
-import inspect
-import shutil
-import subprocess
-import sys
-from typing import Any, Dict, List, Set, Tuple
+from dataclasses import dataclass
+from typing import Any, List, Set, Tuple
 
 from clogem.config import Settings
+from clogem.frontend_detection import detect_frontend_heavy_task, detect_frontend_task
 from clogem.graph import build_symbol_dependency_context_from_source_files
 from clogem.logging_utils import get_logger
 from clogem.repo_awareness import AutoRepoContextConfig, auto_repo_context_block_for_task
-from clogem.stitch import (
-    build_stitch_prompt,
-    detect_frontend_task,
-    detect_stitch_frontend_heavy_task,
-    should_skip_stitch_due_to_attachments,
-    try_stitch_adapters,
-)
-from clogem.stitch.adapters import format_stitch_context_for_codex
-from clogem.services.contracts import (
-    StitchStageDeps,
-    StitchStageRequest,
-    StitchStageResult,
-    StitchStageUI,
-)
 
 logger = get_logger(__name__)
-
-
-def _copy_to_clipboard(text: str) -> bool:
-    if not (text or "").strip():
-        return False
-
-    def _run_clip_cmd(cmd: List[str]) -> bool:
-        try:
-            subprocess.run(
-                cmd,
-                input=text,
-                text=True,
-                capture_output=True,
-                check=True,
-            )
-            return True
-        except Exception:
-            logger.debug("Clipboard command failed: %s", cmd, exc_info=True)
-            return False
-
-    try:
-        import pyperclip  # type: ignore
-
-        pyperclip.copy(text)
-        return True
-    except Exception:
-        logger.debug("pyperclip clipboard path unavailable", exc_info=True)
-
-    # Native platform tools are often more reliable than GUI toolkits in
-    # headless shells and remote sessions.
-    if sys.platform == "darwin" and shutil.which("pbcopy"):
-        if _run_clip_cmd(["pbcopy"]):
-            return True
-
-    if sys.platform.startswith("win"):
-        if shutil.which("clip"):
-            if _run_clip_cmd(["clip"]):
-                return True
-        if shutil.which("powershell"):
-            if _run_clip_cmd(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-Command",
-                    "Set-Clipboard -Value ([Console]::In.ReadToEnd())",
-                ]
-            ):
-                return True
-
-    # Linux / Wayland / X11 variants.
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
-        if _run_clip_cmd(["wl-copy"]):
-            return True
-    if os.environ.get("DISPLAY") and shutil.which("xclip"):
-        if _run_clip_cmd(["xclip", "-selection", "clipboard"]):
-            return True
-    if os.environ.get("DISPLAY") and shutil.which("xsel"):
-        if _run_clip_cmd(["xsel", "--clipboard", "--input"]):
-            return True
-
-    try:
-        import tkinter as tk
-
-        root = tk.Tk()
-        root.withdraw()
-        root.clipboard_clear()
-        root.clipboard_append(text)
-        root.update()
-        root.destroy()
-        return True
-    except Exception:
-        logger.debug("tkinter clipboard fallback unavailable", exc_info=True)
-        return False
 
 
 def expand_rag_context_with_symbols(
@@ -346,125 +257,28 @@ def build_context_blocks(
     return auto_context_block, symbol_dep_context_block
 
 
-async def maybe_run_stitch_stage(
-    request: StitchStageRequest,
-    deps: StitchStageDeps,
-    ui: StitchStageUI,
-) -> StitchStageResult:
-    frontend_detected = detect_frontend_task(request.task_clean)
-    stitch_frontend_heavy = detect_stitch_frontend_heavy_task(request.task_clean)
-    stitch_block = ""
-    stitch_rules_extra = ""
-    if stitch_frontend_heavy and request.stitch_website_rules.strip():
-        stitch_rules_extra = (
-            "\n\n## STITCH_WEBSITE rules (strict)\n" + request.stitch_website_rules + "\n"
-        )
+@dataclass(frozen=True)
+class FrontendContext:
+    """What the build knows about a UI-oriented task."""
 
-    ui.trace_done(
-        "Pipeline gating: "
-        f"mode={request.mode}, frontend_detected={frontend_detected}, "
-        f"stitch_frontend_heavy={stitch_frontend_heavy}, "
-        f"stitch_feature_on={request.stitch_feature_on}, "
-        f"session_directive={request.session_directive or '(none)'}"
+    frontend_detected: bool
+    frontend_heavy: bool
+    rules_block: str
+
+
+def frontend_context_for_task(task_clean: str, frontend_rules: str) -> FrontendContext:
+    """
+    Detect UI work and, for explicit frontend-heavy toolchains, return the
+    strict frontend rules to add to the build prompts.
+    """
+    detected = bool(detect_frontend_task(task_clean))
+    heavy = bool(detect_frontend_heavy_task(task_clean))
+    rules = (frontend_rules or "").strip()
+    block = ""
+    if heavy and rules:
+        block = "\n\n## Frontend rules (strict)\n" + rules + "\n"
+    return FrontendContext(
+        frontend_detected=detected,
+        frontend_heavy=heavy,
+        rules_block=block,
     )
-
-    if (
-        request.stitch_feature_on
-        and request.mode == "workflow"
-        and stitch_frontend_heavy
-        and request.session_directive == "build"
-    ):
-        if should_skip_stitch_due_to_attachments(request.attach_block):
-            ui.trace_done(
-                "Frontend task detected; skipping Stitch because @ attachments already include UI/HTML."
-            )
-        else:
-            ui.trace_doing(
-                "Frontend-heavy task detected; running the Google Stitch stage (adapter or manual handoff)."
-            )
-            stitch_prompt = build_stitch_prompt(request.task_clean)
-            sr = try_stitch_adapters(stitch_prompt)
-            if sr.mode == "direct" and sr.content:
-                stitch_block = format_stitch_context_for_codex(sr.content)
-                ui.trace_done(
-                    f"Stitch: received UI via adapter ({sr.adapter_name}). Continuing with Codex + Gemini."
-                )
-            else:
-                reason = (sr.detail or "").strip()
-                if reason:
-                    reason = reason.replace("\n", " ")[:220]
-                    ui.trace_done(
-                        "Stitch: direct integration unavailable; using manual handoff "
-                        f"(reason: {reason})."
-                    )
-                else:
-                    ui.trace_done(
-                        "Stitch: direct integration unavailable; using manual handoff (prompt + export)."
-                    )
-                ui.console.print()
-                ui.section_rule("Stitch prompt (copy into Google Stitch)")
-                ui.console.print()
-                ui.console.print(stitch_prompt)
-                ui.console.print()
-                if _copy_to_clipboard(stitch_prompt):
-                    ui.console.print(
-                        ui.text_factory(
-                            "Copied Stitch prompt to clipboard.",
-                            style=ui.muted_style,
-                        )
-                    )
-                    ui.console.print()
-                ui.console.print(
-                    ui.text_factory(
-                        "Stitch manual fallback.\n"
-                        "1) In Stitch, export the generated frontend (HTML/CSS, or a bundled HTML that includes styles).\n"
-                        "2) Paste it below (preferred: the main HTML, plus any CSS/JS it depends on).\n"
-                        "3) Or provide `@path/to/export.html` / `@path/to/export.css`.\n"
-                        "Press Enter on an empty line to skip.",
-                        style=ui.muted_style,
-                    )
-                )
-                ui.console.print()
-                if not sys.stdin.isatty():
-                    ui.console.print(
-                        ui.text_factory(
-                            "Non-interactive stdin: cannot prompt for Stitch paste. "
-                            "Set CLOGEM_STITCH_CLI or CLOGEM_STITCH_HTTP_URL, or run clogem in a real terminal.",
-                            style=ui.muted_style,
-                        )
-                    )
-                    ui.trace_done("Skipping Stitch paste; continuing without Stitch HTML.")
-                else:
-                    stitch_in_v = deps.read_task_line(
-                        "Stitch export — paste code or @path (Enter to skip): "
-                    )
-                    if inspect.isawaitable(stitch_in_v):
-                        stitch_in = await stitch_in_v
-                    else:
-                        stitch_in = stitch_in_v
-                    if stitch_in.strip():
-                        if deps.looks_like_ui_content(stitch_in):
-                            stitch_block = format_stitch_context_for_codex(stitch_in)
-                        else:
-                            _c2, attach_s = deps.expand_at_mentions(stitch_in)
-                            if attach_s:
-                                stitch_block = (
-                                    "\n\n---\n\n## Stitch / UI source (from your files)\n\n"
-                                    + attach_s
-                                )
-                            else:
-                                stitch_block = format_stitch_context_for_codex(stitch_in)
-                        ui.trace_done(
-                            "Stitch export captured; continuing with Codex draft using this UI context."
-                        )
-                    else:
-                        ui.trace_done(
-                            "No Stitch export; Codex will draft from your task alone (no Stitch HTML)."
-                        )
-    return StitchStageResult(
-        stitch_block=stitch_block,
-        stitch_rules_extra=stitch_rules_extra,
-        stitch_frontend_heavy=bool(stitch_frontend_heavy),
-        frontend_detected=bool(frontend_detected),
-    )
-

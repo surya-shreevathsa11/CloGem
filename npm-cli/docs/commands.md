@@ -13,7 +13,6 @@ All commands available in a `clogem` session, sorted alphabetically.
 | `clogem key` | Add or replace one API key later | `clogem key gemini`, or `clogem key` to see which keys are saved. Also `claude`, `grok`, `openai` |
 | `clogem update` | Update the npm install and refresh the private app | `npm install -g @shywolf/clogem` first. Does not apply to a git-clone install |
 | `clogem --god-mode` | Start with all permissions pre-granted (no approval prompts) | Pass the flag, or set `CLOGEM_GOD_MODE=1`, or `god_mode = true` in `.clogem.toml` |
-| `clogem --no-stitch` | Disable the Google Stitch stage for UI-heavy tasks | Pass the flag, or set `CLOGEM_STITCH=0` |
 | `clogem --role-provider ROLE=PROVIDER` | Map a role to a provider at startup (repeatable) | e.g. `--role-provider coder=claude reviewer=gemini` |
 | `clogem --validation-docker` | Prefer Docker sandbox for test/lint/typecheck | Pass the flag, or set `CLOGEM_VALIDATION_DOCKER=1` |
 | `clogem --verbose` | Enable INFO-level logging to stderr | Pass the flag, or set `CLOGEM_DEBUG=1` |
@@ -186,7 +185,6 @@ Require the `vector` optional dependency group (`pip install ".[vector]"`) and `
 | `CLOGEM_MCP_PLUGINS_JSON` | `""` | JSON config for MCP plugins |
 | `CLOGEM_PLAN_TTL_HOURS` | `48` | How long `.clogem/plan.md` stays active before expiring |
 | `CLOGEM_ROLE_PROVIDER_MAP` | `""` | Startup role mapping, e.g. `coder=claude,reviewer=gemini` |
-| `CLOGEM_STITCH` | `1` | Enable/disable Google Stitch stage (`0` to disable) |
 | `CLOGEM_STREAM_OUTPUT` | `1` | Enable streaming token output to stdout (`0` to disable) |
 | `CLOGEM_VALIDATION_DOCKER` | `0` | Use Docker sandbox for test/lint/typecheck |
 | `CLOGEM_VECTOR_RAG` | `0` | Enable semantic vector search in build context |

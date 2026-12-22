@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from clogem.services.setup_wizard import (
     CmdResult,
     apply_saved_env,
+    clogem_data_dir,
     host_install_command,
     host_install_hint,
     missing_companions,
@@ -95,10 +97,11 @@ def test_yes_installs_missing_tools_and_writes_non_secret_env(tmp_path: Path):
 
     home = tmp_path / "home"
     home.mkdir()
+    env = {"SHELL": "/bin/zsh"}
     code = run_setup(
         assume_yes=True,
         home=home,
-        environ={"SHELL": "/bin/zsh"},
+        environ=env,
         which=lambda _name: None,
         runner=runner,
         is_tty=False,
@@ -112,7 +115,8 @@ def test_yes_installs_missing_tools_and_writes_non_secret_env(tmp_path: Path):
     assert "CLOGEM_GEMINI_BACKEND=sdk" in rc
     assert "CLOGEM_AUTO_PERMISSIONS=no" in rc
     assert "API_KEY" not in rc
-    assert (home / ".local" / "share" / "clogem" / "setup-done").is_file()
+    # The data dir depends on the OS (Linux, macOS and Windows differ).
+    assert (clogem_data_dir(home, env) / "setup-done").is_file()
 
 
 def test_declined_install_does_not_run_npm(tmp_path: Path):
@@ -305,3 +309,15 @@ def test_render_and_parse_powershell_shell_block():
     values = parse_shell_block(parsed)
     assert values["GEMINI_API_KEY"] == "value with spaces"
     assert values["CLOGEM_GEMINI_BACKEND"] == "sdk"
+
+
+def test_clogem_data_dir_follows_each_platform(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert clogem_data_dir(home, {}) == home / ".local" / "share" / "clogem"
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert clogem_data_dir(home, {}) == home / "Library" / "Application Support" / "clogem"
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert clogem_data_dir(home, {}) == home / "AppData" / "Local" / "clogem"
+    local = tmp_path / "local"
+    assert clogem_data_dir(home, {"LOCALAPPDATA": str(local)}) == local / "clogem"
