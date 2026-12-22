@@ -119,3 +119,44 @@ def test_releasing_guide_covers_the_whole_release():
     text = (DOCS / "releasing.md").read_text(encoding="utf-8")
     for step in ("set-version.py", "npm pack --dry-run", "npm-cli", "git tag", "v0.", "provenance", "CHANGELOG"):
         assert step in text, step
+
+
+# ---- the repository front page (root README, license, contributing, templates) ----
+ROOT = PKG.parent
+
+
+def test_front_page_files_exist():
+    for name in ("README.md", "LICENSE", "CONTRIBUTING.md", ".github/pull_request_template.md",
+                 ".github/ISSUE_TEMPLATE/bug_report.md", ".github/ISSUE_TEMPLATE/feature_request.md",
+                 ".github/ISSUE_TEMPLATE/config.yml"):
+        assert (ROOT / name).is_file(), name
+
+
+def test_the_root_license_is_the_packaged_license():
+    """GitHub only detects a LICENSE at the repository root; npm ships the one in the package. They must match."""
+    assert (ROOT / "LICENSE").read_text(encoding="utf-8") == (PKG / "LICENSE").read_text(encoding="utf-8")
+
+
+def test_root_markdown_links_resolve():
+    for doc in (ROOT / "README.md", ROOT / "CONTRIBUTING.md"):
+        text = re.sub(r"```.*?```", "", doc.read_text(encoding="utf-8"), flags=re.S)
+        for target in re.findall(r'(?<!!)\[[^\]]*\]\(([^)\s]+)\)', text) + re.findall(r'href="([^"]+)"', text):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            assert (ROOT / target.split("#")[0]).exists(), f"{doc.name}: broken link {target}"
+
+
+def test_root_readme_matches_the_product():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    for needed in ("npm install -g @shywolf/clogem", "Node.js 20", "WSL", "clogem doctor", "npm-cli/README.md", "MIT"):
+        assert needed in text, needed
+    assert not re.search(r"stitch", text, re.I)
+    # every folder the tree mentions really exists
+    for folder in ("npm-cli", ".github", "web"):
+        assert (ROOT / folder).exists(), folder
+    assert len(text.splitlines()) <= 120
+
+
+def test_issue_templates_have_front_matter():
+    for name in ("bug_report.md", "feature_request.md"):
+        assert (ROOT / ".github" / "ISSUE_TEMPLATE" / name).read_text(encoding="utf-8").startswith("---\nname:")

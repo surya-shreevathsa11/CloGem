@@ -44,6 +44,17 @@ jobs:
             exit 1
           fi
 
+      - name: Is this version already on npm?
+        id: published
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if npm view "@shywolf/clogem@${version}" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "@shywolf/clogem@${version} is already published (for example from a maintainer's machine); skipping the publish step."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run the tests
         run: |
           python -m pip install --upgrade pip
@@ -55,6 +66,7 @@ jobs:
         run: python scripts/smoke_install.py
 
       - name: Publish with provenance
+        if: steps.published.outputs.exists != 'true'
         run: npm publish --provenance --access public
         env:
           # Leave NPM_TOKEN unset if you use npm trusted publishing (no token needed).
