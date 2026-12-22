@@ -64,6 +64,17 @@ The **Release** workflow then:
 
 `publishConfig` in `package.json` turns provenance on, so a hand-run `npm publish` from a laptop fails on purpose: provenance needs the GitHub Actions identity.
 
+## Publishing from your own machine (no provenance)
+
+If you publish by hand instead of from CI, sign in with the browser and override the provenance default (the badge needs CI):
+
+```bash
+npm login --auth-type=web          # opens a browser; approve the sign-in
+npm publish --provenance=false --access public
+```
+
+Then still push the `vX.Y.Z` tag. The workflow notices the version is already on npm, skips the publish step, and creates the GitHub release. A version published this way has no provenance badge; use the CI path above when you want one.
+
 ## After a release
 
 - [ ] The package page on npmjs.com shows the **Provenance** badge, linking to the commit and workflow run.

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (the release after 0.1.9)
+## Unreleased
+
+## 0.2.0 (2026-12-23)
 
 ### Upgrading from 0.1.9
 
