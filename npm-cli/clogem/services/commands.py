@@ -425,6 +425,10 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
 
     _first_tok = task.strip().split(None, 1)[0] if task.strip() else ""
 
+    if _first_tok == "/permissions" and ctx.permissions_handler is not None:
+        ctx.permissions_handler(task)
+        return True, False
+
     if _first_tok == "/memory" and ctx.memory_handler is not None:
         ctx.memory_handler(task)
         return True, False

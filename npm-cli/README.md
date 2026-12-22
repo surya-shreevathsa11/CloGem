@@ -38,12 +38,13 @@ npm install -g @shywolf/clogem
 clogem
 ```
 
-On first run, choose **Quick setup** (default). It installs just the core flow (**Codex + Gemini**) and asks only for the keys that matter for daily usage.
+On first run, choose **Quick setup** (default). It installs Codex, asks for your Gemini key (so the Gemini CLI is not needed), saves keys in a private file and ends by checking that each provider really works. Choose **Skip for now** to do it later.
 
 - Works on **macOS**, **Linux**, and **Windows**
 - Installs missing host tools per OS (Homebrew on macOS; apt/dnf/pacman on Linux; manual guidance on Windows)
 - You can add optional providers later with `clogem setup` and choosing full setup
-- Add or update one key anytime with `clogem key gemini` (or `openai`, `claude`, `grok`)
+- Add or update one key anytime with `clogem key gemini` (or `openai`, `claude`, `grok`). The key is typed hidden and never shown again
+- If something is not working, run `clogem doctor`: it says what is wrong and the exact command that fixes it
 
 If you are editing Clogem itself from source, continue to the full install sections below.
 
@@ -198,18 +199,24 @@ npm install -g @shywolf/clogem
 clogem
 ```
 
-You need **Node.js 18+** and **Python 3.10+**. The `clogem` command creates a private virtualenv, installs the app, and on the first launch runs `clogem setup`.
+You need **Node.js 20+** and **Python 3.10+**. The `clogem` command creates a private virtualenv, installs the app, and on the first launch runs `clogem setup`.
 
 If Python is missing or has no `venv` module, clogem installs it for the OS it is running on. On a Mac that is `brew install python@3.12` (Homebrew paths under `/opt/homebrew` and `/usr/local` are checked first). On Linux it uses `apt`, `dnf`, or `pacman`. A Mac never gets the Debian `apt install python3-venv` text that Python itself prints when `venv` is missing.
 
 Git, curl, and Node.js are installed the same way when they are missing: Homebrew on a Mac, and `apt`, `dnf`, or `pacman` on Linux. Machines that already have them are left alone. Codex, Gemini, Claude Code, and Grok then install with the same commands on both systems.
 
-Setup asks before it installs anything else:
+Setup lists what it will install and asks once:
 
-- Codex (`npm install -g @openai/codex`), then `codex login`
-- Gemini CLI (`npm install -g @google/gemini-cli`). Personal accounts still need an AI Studio key: setup can save `GEMINI_API_KEY` and `CLOGEM_GEMINI_BACKEND=sdk`
-- Claude Code (`npm install -g @anthropic-ai/claude-code`). That CLI has its own login. Clogem calls Claude only when `ANTHROPIC_API_KEY` is set
-- Grok, using the official install script, then `grok` for browser sign-in
+- **Quick (default):** Codex (`npm install -g @openai/codex`), then `codex login`; and your Gemini API key. With a Gemini key saved, the Gemini CLI is not installed. Without one, setup installs the CLI as well
+- **Full:** also Claude Code (`npm install -g @anthropic-ai/claude-code`; Clogem calls Claude only when `ANTHROPIC_API_KEY` is set), Grok (the official install script, then `grok` for browser sign-in), and the optional Gemini CLI (only for Code Assist or enterprise accounts)
+
+If npm's global folder is not writable (system Node from `apt` or `dnf`), setup offers to install into `~/.local` instead, with no sudo, or prints the exact `sudo` command and the nvm alternative. Install output goes to a log file and only one readable line is shown.
+
+Keys live in `~/.config/clogem/env` (a private folder, owner-only file). Clogem never edits your shell startup files unless you pass `--shell-rc`. A key already in your environment always wins over the file. Keys saved by older versions in `.bashrc`/`.zshrc` are moved into the file, and setup offers to remove the old block after making a backup.
+
+Setup ends by checking each provider with a real call and prints `ready`, `missing`, `installed but not signed in`, `key rejected` or `installed but too old`, each with the command that fixes it. It exits non-zero and does not mark itself done while a provider your roles need is not working.
+
+Unattended setup (CI, containers): `clogem setup --yes` uses `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `XAI_API_KEY` from the environment, or `--key-file PATH` (`NAME=value` lines, `-` for standard input).
 
 Run `clogem setup` again any time. Press Enter on a key you already saved and it stays. To add one key later without the rest of setup:
 
@@ -217,7 +224,7 @@ Run `clogem setup` again any time. Press Enter on a key you already saved and it
 clogem key gemini
 ```
 
-The same command takes `claude`, `grok`, or `openai`. `clogem key` with no name shows which of those are saved. `clogem --skip-setup` skips the first-run wizard.
+The same command takes `claude`, `grok`, or `openai`. `clogem key` with no name shows which are saved, showing only the last four characters. Pipe a key in with `echo "$KEY" | clogem key openai`. `clogem --skip-setup` skips the first-run wizard.
 
 When a new version is published, update from the terminal. This replaces the installed copy and refreshes the private app on the next start. You do not uninstall or delete anything first.
 
@@ -393,18 +400,16 @@ Then run `grok` once and complete browser sign-in. If you skip this, Clogem keep
 
 Personal Google login on Gemini CLI is deprecated as of June 2026. **Individuals must use an AI Studio API key** with the SDK backend.
 
-Add to `~/.zshrc` (or `~/.bash_profile`):
+Save them with Clogem, which keeps them in a private file (`~/.config/clogem/env`) instead of your shell startup file:
 
 ```bash
-export GEMINI_API_KEY="..."          # https://aistudio.google.com/apikey — required for individuals
-export CLOGEM_GEMINI_BACKEND="sdk"   # use SDK, not the CLI Google-login path
-export OPENAI_API_KEY="sk-..."       # optional: enables Codex SDK backend
-# export ANTHROPIC_API_KEY="..."     # only if you map roles to Claude
-# export XAI_API_KEY="..."           # only if you use the Grok API instead of the grok CLI
-# export CLOGEM_AUTO_PERMISSIONS=yes  # workspace write + automatic approval, and Gemini --yolo
+clogem key gemini    # https://aistudio.google.com/apikey — required for individuals
+clogem key openai    # optional: enables the Codex SDK backend
+clogem key claude    # only if you map roles to Claude
+clogem key grok      # only if you use the Grok API instead of the grok CLI
 ```
 
-Reload the shell: `source ~/.zshrc`.
+Saving a Gemini key also selects the SDK backend. Exporting the same variable in your shell still works and takes priority over the file.
 
 ### 5. Troubleshooting on Mac
 
@@ -1048,7 +1053,10 @@ pip install ".[vector]"
 
 | Variable                            | Purpose                                                                                                                                          |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CLOGEM_AUTO_PERMISSIONS`            | `yes` / `no` — skip the interactive prompt. `yes` gives Codex workspace write with `--approve-for-me`, and Gemini `--yolo`. |
+| `CLOGEM_AUTO_PERMISSIONS`            | `yes` / `no` — skip the prompt for this run. `yes` gives Codex workspace write with `--approve-for-me`, and Gemini `--yolo`. Without it, the first `/build` asks once and remembers the answer (`/permissions` changes it) |
+| `CLOGEM_CONFIG_DIR`                  | Where the key file and user `config.toml` live (default `~/.config/clogem`, or `$XDG_CONFIG_HOME/clogem`) |
+| `CLOGEM_DOCTOR_OFFLINE`              | `1` makes `clogem doctor` and setup skip the network call that verifies each key |
+| `NO_COLOR`, `TERM=dumb`               | Plain output with no colour codes or animation (also used when output is not a terminal) |
 | `CLOGEM_ALLOW_LOCAL_COMMANDS`        | `yes` / `no` — allow local command execution for `/run`, `/test`, `/lint`, `/github/clone`, and build-time artifact auto-run                     |
 | `CLOGEM_RUN_POLICY`                  | strict by default; set `relaxed` to allow legacy broad `/run` command behavior                                                                   |
 | `CLOGEM_CODEX_WORKDIR`               | Absolute path passed to Codex `-C` (workspace root)                                                                                              |
@@ -1159,3 +1167,23 @@ pip install ".[vector]"
 - **Marked as data:** attachments, repository files, git history, CI logs and MCP output are wrapped in `<untrusted-data>` blocks with a standing instruction not to follow anything inside them. Before a build Clogem prints a `Context used:` line.
 - **Plans** are approved only by `/plan` in this install. A `.clogem/plan.md` that arrives with a clone or checkout is ignored.
 - **Memory** is per project, written atomically with mode 0600 (a `.bak` is kept), refuses entries that contain secrets, and an unreadable file is set aside and reported, never overwritten. Memory saved by older versions stays readable as the shared list shown by `/memory`, and models never write to it.
+
+## Troubleshooting: clogem doctor
+
+```bash
+clogem doctor            # one report; exit code 1 if something your roles need is broken
+clogem doctor --json     # the same for scripts (never contains a key)
+clogem doctor --fix      # apply safe fixes (tighten key file permissions)
+clogem doctor --offline  # do not call provider APIs to verify keys
+```
+
+It shows the Clogem, Python and Node versions, the folders in use, the config files in effect, the key file and its permissions, and for each provider whether it is installed (path and version), signed in, and whether its key works, with the backend and model in use. It also reports optional features (vector search, visual review, `universal-ctags`), the folders and MCP plugins you trusted, the isolation level of the validation sandbox, cache sizes, which provider receives which roles' data, and the saved permission answers. Every problem line ends with the exact command to fix it.
+
+| Problem | Run |
+|---------|-----|
+| "codex is not set up" at start | `clogem setup`, or `clogem key openai` |
+| Installed but not signed in | `codex login` |
+| "key rejected" | `clogem key <provider>` |
+| "installed but too old" | `npm install -g @openai/codex@latest` (or the Gemini package) |
+| Keys seem to vanish between shells | `clogem doctor` (keys now live in `~/.config/clogem/env`, not in a shell file) |
+| Key file readable by others | `clogem doctor --fix` |

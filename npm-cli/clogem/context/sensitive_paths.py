@@ -49,6 +49,9 @@ def is_sensitive_relpath(rel: str) -> bool:
         return False
     if any(p in SENSITIVE_DIR_NAMES for p in parts[:-1]):
         return True
+    # Clogem's own key file: ~/.config/clogem/env
+    if parts[-1] == "env" and len(parts) >= 2 and parts[-2] == "clogem":
+        return True
     name = parts[-1]
     if any(fnmatch.fnmatchcase(name, pat) for pat in _ALWAYS_PATTERNS):
         return True

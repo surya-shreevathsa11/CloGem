@@ -219,12 +219,23 @@ async def async_main():
     )
     _setup_sp = _subparsers.add_parser(
         "setup",
-        help="Install Codex, Gemini, Claude, and Grok, then save sign-in settings.",
+        help="Install provider CLIs, save API keys privately and check that each provider works.",
     )
     _setup_sp.add_argument(
         "--yes",
         action="store_true",
-        help="Install missing CLIs and write non-secret settings without prompting.",
+        help="Full setup without prompting. Keys come from the environment or --key-file.",
+    )
+    _setup_sp.add_argument(
+        "--key-file",
+        metavar="PATH",
+        default=None,
+        help="Read NAME=value API keys from PATH (use - for standard input) instead of prompting.",
+    )
+    _setup_sp.add_argument(
+        "--shell-rc",
+        action="store_true",
+        help="Also export the saved keys from your shell startup file (off by default).",
     )
     _key_sp = _subparsers.add_parser(
         "key",
@@ -235,6 +246,18 @@ async def async_main():
         nargs="?",
         default=None,
         help="gemini, claude, grok, or openai. Omit to list which keys are saved.",
+    )
+
+    _doctor_sp = _subparsers.add_parser(
+        "doctor",
+        help="Check what works and what does not, with the exact fix for each problem.",
+    )
+    _doctor_sp.add_argument("--json", action="store_true", help="Print the report as JSON.")
+    _doctor_sp.add_argument(
+        "--fix", action="store_true", help="Apply safe fixes (tighten key file permissions)."
+    )
+    _doctor_sp.add_argument(
+        "--offline", action="store_true", help="Do not call provider APIs to verify keys."
     )
 
     _cache_sp = _subparsers.add_parser(
@@ -268,10 +291,33 @@ async def async_main():
                 all_repos=bool(getattr(_args, "all_repos", False)),
             )
         )
+    if getattr(_args, "subcommand", None) == "doctor":
+        from clogem.services.doctor import run_doctor_command
+
+        raise SystemExit(
+            run_doctor_command(
+                as_json=bool(getattr(_args, "json", False)),
+                fix=bool(getattr(_args, "fix", False)),
+                offline=bool(getattr(_args, "offline", False)),
+                role_cli=list(_args.role_provider or []),
+            )
+        )
+    if getattr(_args, "subcommand", None) in ("setup", "key"):
+        # These commands are plain blocking prompts. Inside asyncio.run the first Ctrl-C only
+        # schedules a task cancel, which a blocked input() never sees, so restore the normal handler.
+        import signal as _signal
+
+        _signal.signal(_signal.SIGINT, _signal.default_int_handler)
     if getattr(_args, "subcommand", None) == "setup":
         from clogem.services.setup_wizard import run_setup
 
-        raise SystemExit(run_setup(assume_yes=bool(getattr(_args, "yes", False))))
+        raise SystemExit(
+            run_setup(
+                assume_yes=bool(getattr(_args, "yes", False)),
+                key_file=getattr(_args, "key_file", None),
+                shell_rc=bool(getattr(_args, "shell_rc", False)),
+            )
+        )
     if getattr(_args, "subcommand", None) == "key":
         from clogem.services.setup_wizard import run_key
 
@@ -1321,57 +1367,82 @@ async def async_main():
             return False
         return None
 
+    # Remembered answers from the user's config; changed by /permissions and by answering the prompt.
+    _saved_permissions = {
+        "auto_permissions": getattr(settings, "auto_permissions", ""),
+        "local_commands": getattr(settings, "local_commands", ""),
+    }
+
+    def _save_permission(key: str, value: str) -> None:
+        from clogem.core.config_loader import set_user_config_value
+
+        try:
+            path = set_user_config_value(key, value)
+            _saved_permissions[key] = value
+            console.print(Text(f"Saved your answer ({key} = {value}) in {path}.", style=MUTED), soft_wrap=True)
+        except (OSError, ValueError):
+            logger.debug("Could not save %s", key, exc_info=True)
+
+    def _ask_yes_no(question: str, remember_question: str) -> tuple:
+        """Plain stdin prompts (not Rich) to avoid terminal state issues after subprocess crashes."""
+        try:
+            ans_raw = input(question)
+        except EOFError:
+            return False, False
+        granted = re.sub(r"[^a-zA-Z]", "", (ans_raw or "").strip()).lower() in ("", "y", "yes")
+        try:
+            rem_raw = input(remember_question)
+        except EOFError:
+            rem_raw = "n"
+        remember = re.sub(r"[^a-zA-Z]", "", (rem_raw or "").strip()).lower() in ("", "y", "yes")
+        return granted, remember
+
     def ensure_auto_permissions() -> None:
         """
-        Codex/Gemini often block in headless mode until approvals are granted.
-        Ask once per session (or use CLOGEM_AUTO_PERMISSIONS=yes|no).
+        Codex/Gemini often block in headless mode until approvals are granted. The answer is asked
+        once, remembered in the user's config, and only trusted again in folders the user trusts.
         """
         if auto_permissions["granted"] is not None:
             return
-        v = _auto_permissions_from_env()
-        if v is not None:
-            auto_permissions["granted"] = v
-            return
-        if not sys.stdin.isatty():
-            auto_permissions["granted"] = False
+        from clogem.services.permissions import decide
+
+        def _ask() -> tuple:
+            console.print()
             console.print(
                 Text(
-                    "[clogem] Non-interactive stdin: not prompting for Codex/Gemini permissions. "
-                    "Set CLOGEM_AUTO_PERMISSIONS=yes if builds hang or fail.",
-                    style=LOG_WARN,
-                )
+                    "Codex and Gemini need permission to work without stopping to ask you each time. "
+                    "Gemini's --yolo auto-approves every tool call it makes, including shell commands. "
+                    "Codex's workspace-write with --approve-for-me lets it edit files in this workspace "
+                    "without asking.",
+                    style=MUTED,
+                ),
+                soft_wrap=True,
             )
-            return
-        console.print()
-        console.print(
-            Text(
-                "Non-interactive Codex and Gemini runs usually need explicit permission: "
-                "Codex adds workspace write with automatic approval. "
-                "Gemini adds --yolo so headless tool steps are not stuck waiting for approval.",
-                style=MUTED,
+            return _ask_yes_no(
+                "Allow both? [Y/n]: ", "Remember this answer for next time? [Y/n]: "
             )
+
+        decision = decide(
+            god_mode=bool(settings.god_mode),
+            env_value=_auto_permissions_from_env(),
+            saved=_saved_permissions["auto_permissions"],
+            trusted=_workspace_trusted(),
+            require_trust=True,
+            interactive=sys.stdin.isatty(),
+            ask=_ask,
+            save=lambda v: _save_permission("auto_permissions", v),
         )
-        console.print(
-            Text(
-                "Tip: set CLOGEM_AUTO_PERMISSIONS=yes or no to skip this prompt.",
-                style=MUTED,
-            )
-        )
-        # Use plain stdin input (not Rich input) to avoid terminal state issues
-        # after subprocess crashes/spinner redraws. Default to "yes" on Enter.
-        try:
-            ans_raw = input("Allow both for this clogem session? [Y/n]: ")
-        except EOFError:
-            ans_raw = ""
-        ans = re.sub(r"[^a-zA-Z]", "", (ans_raw or "").strip()).lower()
-        auto_permissions["granted"] = ans in ("", "y", "yes")
-        if not auto_permissions["granted"]:
+        auto_permissions["granted"] = decision.granted
+        if decision.note:
+            console.print(Text(f"[clogem] {decision.note}", style=LOG_WARN), soft_wrap=True)
+        if not decision.granted and decision.source == "asked":
             console.print(
                 Text(
-                    "Continuing without automatic Codex approval or Gemini --yolo. If subprocesses hang or exit with "
-                    "approval errors, re-run with CLOGEM_AUTO_PERMISSIONS=yes.",
+                    "Continuing without automatic Codex approval or Gemini --yolo. If subprocesses hang or exit "
+                    "with approval errors, run /permissions yes.",
                     style=LOG_WARN,
-                )
+                ),
+                soft_wrap=True,
             )
 
     def _run_permissions_from_env() -> Optional[bool]:
@@ -1383,38 +1454,43 @@ async def async_main():
         return None
 
     def ensure_run_permissions() -> None:
-        """
-        Ask once per session before running local commands (/run, /test, /lint, /github/clone).
-        """
+        """Ask once before running local commands (/run, /test, /lint, /github/clone), and remember the answer."""
         if run_permissions["granted"] is not None:
             return
-        v = _run_permissions_from_env()
-        if v is not None:
-            run_permissions["granted"] = v
-            return
-        if not sys.stdin.isatty():
-            run_permissions["granted"] = False
+        from clogem.services.permissions import decide
+
+        def _ask() -> tuple:
+            console.print()
             console.print(
                 Text(
-                    "[clogem] Non-interactive stdin: not prompting to run local commands. "
-                    "Set CLOGEM_ALLOW_LOCAL_COMMANDS=yes to enable.",
-                    style=LOG_WARN,
-                )
+                    "Local tools (/run, /test, /lint, /github/clone) and generated-code runs execute "
+                    "commands on your machine with your own permissions and network access. They get "
+                    "a copy of your environment without API keys and tokens, but there is no container "
+                    "isolation unless you use --validation-docker.",
+                    style=MUTED,
+                ),
+                soft_wrap=True,
             )
-            return
-        console.print()
-        console.print(
-            Text(
-                "Local tools (/run, /test, /lint, /github/clone) and generated-code runs execute "
-                "commands on your machine with your own permissions and network access. They get "
-                "a copy of your environment without API keys and tokens, but there is no container "
-                "isolation unless you use --validation-docker. Allow local commands for this session?",
-                style=MUTED,
+            granted, remember = _ask_yes_no(
+                "Allow local commands? [y/N]: ", "Remember this answer for next time? [Y/n]: "
             )
+            return granted, remember
+
+        decision = decide(
+            god_mode=bool(settings.god_mode),
+            env_value=_run_permissions_from_env(),
+            saved=_saved_permissions["local_commands"],
+            trusted=True,
+            require_trust=False,
+            interactive=sys.stdin.isatty(),
+            ask=_ask,
+            save=lambda v: _save_permission("local_commands", v),
+            denied_note="Non-interactive stdin: not prompting to run local commands. Set CLOGEM_ALLOW_LOCAL_COMMANDS=yes to enable.",
         )
-        ans = console.input(Text("Allow local commands? [y/N]: ", style=TITLE)).strip().lower()
-        run_permissions["granted"] = ans in ("y", "yes")
-        if not run_permissions["granted"]:
+        run_permissions["granted"] = decision.granted
+        if decision.note:
+            console.print(Text(f"[clogem] {decision.note}", style=LOG_WARN), soft_wrap=True)
+        if not decision.granted and decision.source == "asked":
             console.print(
                 Text(
                     "Continuing with no local command execution. Use /ask or code-only turns instead.",
@@ -2672,6 +2748,7 @@ Return project edits as:
         ("/github/clone", "Clone a GitHub repo into current directory"),
         ("/mcp/plugins", "List configured MCP plugins"),
         ("/memory", "Show, forget or clear what Clogem remembers"),
+        ("/permissions", "Show or change the remembered permission answers"),
         ("/mcp/trust", "Trust an MCP plugin after checking its command"),
         ("/mcp/tools", "List tools from an MCP plugin"),
         ("/mcp/call", "Call a tool on an MCP plugin"),
@@ -3148,6 +3225,47 @@ Return project edits as:
             return console.input(Text(f"{question} [y/N]: ", style=TITLE)).strip().lower() in ("y", "yes")
         except EOFError:
             return False
+
+    def _permissions_handler(task: str) -> bool:
+        from clogem.core.config_loader import set_user_config_value
+        from clogem.services.permissions import normalize
+
+        words = task.strip().split()
+        if not words or words[0].lower() != "/permissions":
+            return False
+        rest = [w.lower() for w in words[1:]]
+        which = "auto_permissions"
+        label = "Codex/Gemini auto-approval"
+        if rest and rest[0] == "local":
+            which, label, rest = "local_commands", "Local commands", rest[1:]
+        current = normalize(_saved_permissions[which]) or "not answered yet (asked on first use)"
+        if not rest:
+            console.print(Text(f"{label}: {current}", style=MUTED))
+            console.print(
+                Text(
+                    "Change it with: /permissions yes|no|ask   or   /permissions local yes|no|ask",
+                    style=MUTED,
+                )
+            )
+            return True
+        value = normalize(rest[0])
+        if len(rest) != 1 or value not in ("yes", "no", "ask"):
+            console.print(Text("Usage: /permissions [local] yes|no|ask", style=LOG_WARN))
+            return True
+        path = set_user_config_value(which, value)
+        _saved_permissions[which] = value
+        state = auto_permissions if which == "auto_permissions" else run_permissions
+        state["granted"] = True if value == "yes" else False if value == "no" else None
+        console.print(Text(f"{label}: {value} (saved in {path})", style=LOG_OK), soft_wrap=True)
+        if which == "auto_permissions" and value == "yes" and not _workspace_trusted():
+            console.print(
+                Text(
+                    "This folder is not trusted, so a saved yes will not apply to it in later sessions.",
+                    style=LOG_WARN,
+                ),
+                soft_wrap=True,
+            )
+        return True
 
     def _memory_handler(task: str) -> bool:
         from clogem.services.memory_commands import handle_memory_command
@@ -3701,6 +3819,7 @@ Return project edits as:
                 config_sources=config_sources,
                 plan_ttl_hours=settings.plan_ttl_hours,
                 memory_handler=_memory_handler,
+                permissions_handler=_permissions_handler,
             )
 
             # Task pipeline registry (PDF, plan slash, CI-fix prep)
@@ -4809,10 +4928,13 @@ def turn_timeout(status_msg: str, base: int, *, floor: int = 0) -> int:
 
 def main() -> None:
     import asyncio
+    import sys
 
     from clogem.services.setup_wizard import apply_saved_env
 
-    apply_saved_env()
+    loaded = apply_saved_env()
+    for warning in loaded.warnings:
+        sys.stderr.write(f"clogem: {warning}\n")
     asyncio.run(async_main())
 
 

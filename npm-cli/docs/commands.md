@@ -9,10 +9,11 @@ All commands available in a `clogem` session, sorted alphabetically.
 | Command | What it does | How to enable |
 |---------|-------------|---------------|
 | `clogem` | Start the interactive REPL | `npm install -g @shywolf/clogem` or `pip install -e .` |
-| `clogem setup` | Install Codex, Gemini, Claude Code, and Grok, then save sign-in settings | Built-in subcommand. `--yes` skips prompts for installs and non-secret settings. Enter on a key prompt keeps a key already saved |
+| `clogem setup` | Install provider CLIs, save keys privately, then check that each provider works | Built-in subcommand. Quick (default), full or skip. `--yes` is unattended (keys from the environment or `--key-file`); `--shell-rc` also exports keys from your shell file. Exits non-zero while a needed provider is not working |
+| `clogem doctor` | Report what works and the exact fix for each problem | `--json`, `--fix`, `--offline`. Exit code 1 when a provider your roles need is broken |
 | `clogem cache status` | List what Clogem stores (indexes, logs, history, memory, downloaded model) with sizes and paths | Built-in subcommand. Works without any provider installed |
 | `clogem cache clear <stores>` | Clear named stores: `vector`, `symbols`, `logs`, `history`, `memory`, `model`, or `all` (indexes and logs only) | `--yes` skips the confirmation (required without a terminal); `--all-repos` covers every repo's indexes. `history`, `memory` and `model` must be named and cannot be recovered |
-| `clogem key` | Add or replace one API key later | `clogem key gemini`, or `clogem key` to see which keys are saved. Also `claude`, `grok`, `openai` |
+| `clogem key` | Add or replace one API key later (typed hidden) | `clogem key gemini`, or `clogem key` to see which keys are saved (last four characters only). Also `claude`, `grok`, `openai`. A key can be piped in |
 | `clogem update` | Update the npm install and refresh the private app | `npm install -g @shywolf/clogem` first. Does not apply to a git-clone install |
 | `clogem --god-mode` | Start with all permissions pre-granted (no approval prompts) | Pass the flag, or set `CLOGEM_GOD_MODE=1`, or `god_mode = true` in `.clogem.toml` |
 | `clogem --role-provider ROLE=PROVIDER` | Map a role to a provider at startup (repeatable) | e.g. `--role-provider coder=claude reviewer=gemini` |
@@ -178,7 +179,9 @@ Require the `vector` optional dependency group (`pip install ".[vector]"`) and `
 |----------|---------|-----------------|
 | `ANTHROPIC_API_KEY` | — | Required for Claude SDK calls |
 | `CLOGEM_ALLOW_LOCAL_COMMANDS` | `""` (ask) | Pre-approve local command execution (`yes`/`no`) |
-| `CLOGEM_AUTO_PERMISSIONS` | `""` (ask) | Pre-approve Codex workspace write (`--approve-for-me`) and Gemini `--yolo` (`yes`/`no`) |
+| `CLOGEM_AUTO_PERMISSIONS` | `""` (ask once, remember) | Pre-approve Codex workspace write (`--approve-for-me`) and Gemini `--yolo` (`yes`/`no`) |
+| `CLOGEM_CONFIG_DIR` | `~/.config/clogem` | Where the key file and user `config.toml` live |
+| `CLOGEM_DOCTOR_OFFLINE` | `0` | `1` skips the key-verification network calls in `doctor` and setup |
 | `CLOGEM_CLAUDE_MODEL` | — | Claude model ID at startup |
 | `CLOGEM_CODEX_BACKEND` | `auto` | `auto` / `sdk` / `cli` — how Codex calls are made |
 | `CLOGEM_CODEX_MODEL` | — | Codex model ID at startup |
@@ -227,3 +230,13 @@ profile_name = "thorough"   # "default" | "fast" | "thorough"
 | `/memory clear` | Forget everything for this project after you confirm; the shared list is untouched |
 
 Memory the model suggests is saved only after you answer yes in a terminal. Entries containing secrets are never saved.
+
+## Permission commands
+
+| Command | What it does |
+|---------|--------------|
+| `/permissions` | Show the remembered answers for Codex/Gemini auto-approval and for local commands |
+| `/permissions yes\|no\|ask` | Change the Codex/Gemini answer (saved as `auto_permissions` in your user `config.toml`) |
+| `/permissions local yes\|no\|ask` | Change the local-commands answer (`local_commands`) |
+
+The first `/build` explains exactly what is granted (Gemini `--yolo` auto-approves every tool call including shell commands; Codex `workspace-write` with `--approve-for-me` edits files in the workspace without asking) and asks once. A remembered yes for Codex and Gemini is only used in folders you trusted. Without a terminal and without an answer, it is denied.

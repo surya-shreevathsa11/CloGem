@@ -23,6 +23,8 @@ _TOML_FIELD_ALIASES: Dict[str, str] = {
     "log_dir": "log_dir",
     "profile": "profile",
     "plan_ttl_hours": "plan_ttl_hours",
+    "auto_permissions": "auto_permissions",
+    "local_commands": "local_commands",
     "debug": "debug",
 }
 
@@ -89,7 +91,9 @@ def config_problem_lines(cwd: Optional[str] = None) -> List[str]:
 def config_file_paths(cwd: Optional[str] = None) -> List[Tuple[str, Path]]:
     """Return (label, path) for config files in merge order."""
     base = Path(cwd or os.getcwd())
-    home = Path.home() / ".config" / "clogem" / "config.toml"
+    from clogem.core.paths import config_dir
+
+    home = config_dir() / "config.toml"
     local = base / ".clogem.toml"
     out: List[Tuple[str, Path]] = []
     if home.is_file():
@@ -208,3 +212,53 @@ def load_settings(
         sources.append("cli")
 
     return s, sources
+
+
+_WRITABLE_KEYS = {"auto_permissions": {"yes", "no", "ask"}, "local_commands": {"yes", "no", "ask"}}
+
+
+def set_user_config_value(key: str, value: str) -> Path:
+    """Set one top-level string setting in the user's config.toml, keeping everything else as it is."""
+    allowed = _WRITABLE_KEYS.get(key)
+    if allowed is None:
+        raise ValueError(f"{key} cannot be changed with this helper")
+    if value not in allowed:
+        raise ValueError(f"{key} must be one of: {', '.join(sorted(allowed))}")
+    from clogem.core.paths import config_dir
+
+    path = config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    new_line = f'{key} = "{value}"'
+    pattern = re.compile(rf"^\s*{re.escape(key)}\s*=")
+    out: List[str] = []
+    done = False
+    for line in lines:
+        if pattern.match(line):
+            if not done:
+                out.append(new_line)
+                done = True
+            continue
+        out.append(line)
+    if not done:
+        # Top-level keys must come before the first [table], or they would belong to that table.
+        at = next((i for i, ln in enumerate(out) if ln.lstrip().startswith("[")), len(out))
+        out.insert(at, new_line)
+        if at < len(out) - 1 and out[at + 1].strip():
+            out.insert(at + 1, "")
+    import os
+    import tempfile
+
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".config-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(out) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return path

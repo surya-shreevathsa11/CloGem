@@ -59,3 +59,54 @@ def test_genai_cleanup_noise_is_recognized() -> None:
     exc = AttributeError("'BaseApiClient' object has no attribute '_async_httpx_client'")
     assert is_genai_cleanup_noise("Unhandled exception in event loop", exc)
     assert not is_genai_cleanup_noise("No API key was provided", None)
+
+
+# ---- plain output when colour or animation is not wanted (#61) ----
+import io
+import re
+import sys
+
+import pytest
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+class _FakeTerminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize("env", [{"NO_COLOR": "1"}, {"TERM": "dumb"}])
+def test_no_escape_codes_when_colour_is_off_even_on_a_terminal(monkeypatch, env) -> None:
+    from clogem.ui import boot_sequence
+
+    for k in ("NO_COLOR", "TERM"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    term = _FakeTerminal()
+    monkeypatch.setattr(sys, "stdout", term)
+    assert boot_sequence(required_providers=set()) is True
+    assert not _ANSI.search(term.getvalue()) and "\r" not in term.getvalue()
+    assert "clogem" in term.getvalue()
+
+
+def test_no_escape_codes_when_output_is_not_a_terminal(capsys) -> None:
+    from clogem.ui import _boot_run_step, boot_sequence
+
+    boot_sequence(required_providers=set())
+    _boot_run_step("codex", lambda: False)
+    assert not _ANSI.search(capsys.readouterr().out)
+
+
+def test_a_missing_provider_names_the_reason_and_the_next_command(monkeypatch, capsys) -> None:
+    from clogem import ui
+
+    monkeypatch.setenv("CLOGEM_CODEX_CMD", "/nonexistent/codex")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert ui.boot_sequence(required_providers={"codex"}) is False
+    out = capsys.readouterr().out
+    assert "codex" in out and "not set up" in out.lower()
+    assert "clogem setup" in out and "clogem doctor" in out
+    assert not _ANSI.search(out)

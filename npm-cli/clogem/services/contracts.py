@@ -48,3 +48,4 @@ class CommandContext:
     config_sources: Optional[Any] = None
     plan_ttl_hours: int = 48
     memory_handler: Optional[Callable[[str], bool]] = None
+    permissions_handler: Optional[Callable[[str], bool]] = None

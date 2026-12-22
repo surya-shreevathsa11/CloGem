@@ -56,6 +56,9 @@ class Settings:
     validation_timeout_sec: int = 300
     log_dir: str = ".clogem/logs"
     plan_ttl_hours: int = 48
+    # Remembered answers (yes / no / ask) from the first /build; empty means not answered yet.
+    auto_permissions: str = ""
+    local_commands: str = ""
     validation_docker: bool = False
     strict_sandbox: bool = False
     validation_max_attempts: int = 2

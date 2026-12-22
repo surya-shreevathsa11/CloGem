@@ -28,6 +28,27 @@ def data_root(
     return home / ".local" / "share" / "clogem"
 
 
+def config_dir(
+    home: Optional[Path] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    platform: Optional[str] = None,
+) -> Path:
+    """Where user-level settings and the key file live (not the data folder)."""
+    env = os.environ if environ is None else environ
+    home = Path.home() if home is None else Path(home)
+    plat = sys.platform if platform is None else platform
+    override = (env.get("CLOGEM_CONFIG_DIR") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    if plat.startswith("win"):
+        base = env.get("APPDATA") or str(home / "AppData" / "Roaming")
+        return Path(base) / "clogem"
+    xdg = (env.get("XDG_CONFIG_HOME") or "").strip()
+    if xdg:
+        return Path(xdg).expanduser() / "clogem"
+    return home / ".config" / "clogem"
+
+
 def state_dir(
     home: Optional[Path] = None,
     environ: Optional[Mapping[str, str]] = None,

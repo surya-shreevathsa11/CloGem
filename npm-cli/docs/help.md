@@ -1,6 +1,6 @@
 # Clogem Command Help
 
-`clogem setup` (run outside a session) installs Codex, Gemini, Claude Code, and Grok, then saves sign-in settings. `clogem key gemini` adds or replaces one API key later (`claude`, `grok`, and `openai` work the same way). `clogem update` refreshes an npm install.
+`clogem setup` (run outside a session) installs the provider CLIs, saves your keys in a private file and checks that each provider works. `clogem key gemini` adds or replaces one API key later (`claude`, `grok`, and `openai` work the same way). `clogem doctor` says what is wrong and how to fix it. `clogem update` refreshes an npm install.
 
 This file is a complete reference for slash commands available inside an active `clogem` session.
 
