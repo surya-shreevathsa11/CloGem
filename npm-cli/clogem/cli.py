@@ -302,6 +302,12 @@ async def async_main():
                 role_cli=list(_args.role_provider or []),
             )
         )
+    if getattr(_args, "subcommand", None) in ("setup", "key"):
+        # These commands are plain blocking prompts. Inside asyncio.run the first Ctrl-C only
+        # schedules a task cancel, which a blocked input() never sees, so restore the normal handler.
+        import signal as _signal
+
+        _signal.signal(_signal.SIGINT, _signal.default_int_handler)
     if getattr(_args, "subcommand", None) == "setup":
         from clogem.services.setup_wizard import run_setup
 
