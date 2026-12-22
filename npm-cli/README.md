@@ -1063,7 +1063,7 @@ pip install ".[vector]"
 | `CLOGEM_JOURNAL_MAX_DAYS`            | Keep session history this many days (default `90`)                                                                                               |
 | `CLOGEM_JOURNAL_MAX_BYTES`           | Cap the session history file at this size in bytes (default `5242880`)                                                                           |
 | `CLOGEM_LOG_KEEP_TURNS`              | How many per-turn traces to keep in `.clogem/logs/turns/` (default `20`)                                                                         |
-| `CLOGEM_PDF_OUTPUT_DIR`              | Folder for generated PDFs (default: the current directory)                                                                                       |
+| `CLOGEM_PDF_OUTPUT_DIR`              | Folder for generated PDFs, anywhere on disk (default: the current directory)                                                                                      |
 | `CLOGEM_LEGACY_STATE_DIR`            | Where to look once for older-version `memory.json` and history to migrate (default: the app folder; set empty to skip)                                 |
 | `CLOGEM_MCP_JIRA_CMD`                | MCP server command for Jira plugin alias                                                                                                         |
 | `CLOGEM_MCP_JIRA_ARGS`               | Args for Jira MCP server command                                                                                                                 |

@@ -59,6 +59,11 @@ def test_strip_fences_passthrough_plain():
     assert _strip_markdown_fences(text) == text
 
 
+@pytest.fixture(autouse=True)
+def _pdf_output_in_tmp_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOGEM_PDF_OUTPUT_DIR", str(tmp_path))
+
+
 # ---------------------------------------------------------------------------
 # Helper to build a PdfPipelineDeps with mocks
 # ---------------------------------------------------------------------------
@@ -207,3 +212,72 @@ def test_pipeline_uses_reviewer_output(tmp_path):
     assert handled is True
     pdfs = list(tmp_path.glob("*.pdf"))
     assert len(pdfs) == 1
+
+
+# ---------------------------------------------------------------------------
+# CLOGEM_PDF_OUTPUT_DIR may point outside the project
+# ---------------------------------------------------------------------------
+
+
+def _refused(deps) -> bool:
+    printed = " ".join(str(c.args[0]) for c in deps.console.print.call_args_list if c.args)
+    return "Refusing to write PDF outside the allowed workspace" in printed
+
+
+def test_pipeline_writes_to_configured_dir_outside_cwd(tmp_path, monkeypatch):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    out_dir = tmp_path / "elsewhere" / "pdfs"
+    monkeypatch.setenv("CLOGEM_PDF_OUTPUT_DIR", str(out_dir))
+    deps = _make_deps(cwd)
+
+    handled = asyncio.run(run_pdf_generation_pipeline("generate a pdf about cats", deps))
+
+    assert handled is True
+    assert not _refused(deps)
+    assert len(list(out_dir.glob("*.pdf"))) == 1
+    assert list(cwd.glob("*.pdf")) == []
+
+
+def test_pipeline_unset_output_dir_uses_cwd(tmp_path, monkeypatch):
+    monkeypatch.delenv("CLOGEM_PDF_OUTPUT_DIR", raising=False)
+    deps = _make_deps(tmp_path)
+
+    asyncio.run(run_pdf_generation_pipeline("/pdf some content report.pdf", deps))
+
+    assert not _refused(deps)
+    assert (tmp_path / "report.pdf").exists()
+
+
+def test_pipeline_refuses_absolute_path_outside_cwd_and_configured_dir(tmp_path, monkeypatch):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    out_dir = tmp_path / "configured"
+    out_dir.mkdir()
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.setenv("CLOGEM_PDF_OUTPUT_DIR", str(out_dir))
+    deps = _make_deps(cwd)
+
+    asyncio.run(run_pdf_generation_pipeline(f"/pdf content {other / 'x.pdf'}", deps))
+
+    assert _refused(deps)
+    assert list(other.glob("*.pdf")) == []
+    deps.run_gemini.assert_not_called()
+
+
+def test_pipeline_refuses_symlink_escape_from_configured_dir(tmp_path, monkeypatch):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    out_dir = tmp_path / "configured"
+    out_dir.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (out_dir / "link").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setenv("CLOGEM_PDF_OUTPUT_DIR", str(out_dir))
+    deps = _make_deps(cwd)
+
+    asyncio.run(run_pdf_generation_pipeline(f"/pdf content {out_dir / 'link' / 'x.pdf'}", deps))
+
+    assert _refused(deps)
+    assert list(outside.glob("*.pdf")) == []

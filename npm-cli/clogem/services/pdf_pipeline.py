@@ -133,7 +133,10 @@ async def run_pdf_generation_pipeline(task: str, deps: PdfPipelineDeps) -> bool:
     from clogem.pdf_tools import pdf_path_for_text_request  # noqa: F811
 
     final_path, display_name = pdf_path_for_text_request(deps.cwd, desired_out)
-    roots = deps._mention_roots_list()
+    roots = list(deps._mention_roots_list())
+    configured_dir = (os.environ.get("CLOGEM_PDF_OUTPUT_DIR") or "").strip()
+    if configured_dir:
+        roots.append(os.path.expanduser(configured_dir))
     final_abs = os.path.realpath(final_path)
     if not any(
         final_abs == os.path.realpath(r)
