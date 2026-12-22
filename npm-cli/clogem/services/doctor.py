@@ -355,11 +355,19 @@ def run_doctor(ctx: DoctorContext) -> Report:
 
     # --- features ---
     for mod, label, how in (
-        ("lancedb", "Vector search (RAG)", "pip install 'clogem[vector]'"),
-        ("playwright", "Visual review", "pip install playwright && playwright install chromium"),
+        ("lancedb", "Vector search (RAG)", "clogem install vector   (about 1 GB; removable with --remove)"),
+        ("playwright", "Visual review", "clogem install visual   (about 300 MB; removable with --remove)"),
     ):
         on = importlib.util.find_spec(mod) is not None
         _row(rep, "Features", label, "ok" if on else "info", "enabled" if on else "not installed", "" if on else how)
+    try:
+        from clogem.services.features import missing_after_update
+
+        for name in missing_after_update(state_dir(ctx.home, env)):
+            _row(rep, "Features", f"{name} was installed for an earlier version", "warn",
+                 "an update builds a fresh environment, so it is not in this one", f"clogem install {name}")
+    except Exception:  # noqa: BLE001 - never let a feature note break the report
+        pass
     ctags = ctx.which("ctags")
     uni = bool(ctags) and "Universal Ctags" in ctx.run([ctags, "--version"]).stdout
     _row(rep, "Features", "universal-ctags (symbol lookup for @Name)", "ok" if uni else "info",

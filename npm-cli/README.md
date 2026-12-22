@@ -286,7 +286,7 @@ Memory, history and the downloaded embedding model are never cleared by `all`. C
 
 Anything saved to history or a trace is passed through a redaction step first, so common API key formats, bearer tokens and `Authorization` headers are replaced with `[REDACTED:...]`. This applies to stored copies only; it does not change what is sent to a model.
 
-**Upgrading from 0.1.9:** older versions kept `memory.json` and the history inside the app folder. The first start after upgrading moves them to the state folder. If you update with `clogem update` from 0.1.9, the old launcher deletes the app folder before the new one can save it, so for that one upgrade use `npm install -g @shywolf/clogem@latest` instead, then start `clogem`. (Back up `~/.local/share/clogem/app/memory.json` first if it matters.) In the versions after 0.1.9, `clogem update` never deletes your state, and the old `app` and `venv` folders are removed after the new install is verified and no session is using them.
+**Upgrading from 0.1.9:** older versions kept `memory.json` and the history inside the app folder, and 0.1.9's `clogem update` deletes that folder after `npm update`. The new package ships a small install script (`npm/scripts/postinstall.js`) that npm runs during that update, before the delete. It only **copies** `memory.json` and the session history into the state folder (never overwrites, never deletes, never fails the install, prints a line only when it saved something). So `clogem update` from 0.1.9 is safe. If you run npm with scripts turned off (`ignore-scripts=true`), the script does not run: copy `~/.local/share/clogem/app/memory.json` and `~/.local/share/clogem/app/.clogem/session-history.jsonl` into `~/.local/share/clogem/state/` first, or install with `npm install -g @shywolf/clogem@latest` and start `clogem` (the new launcher copies them itself when the folder still exists). In the versions after 0.1.9, `clogem update` never deletes your state, and the old `app` and `venv` folders are removed after the new install is verified and no session is using them.
 
 ## Full installation from a git clone (end-to-end)
 
@@ -961,10 +961,14 @@ Env controls:
 - `CLOGEM_VISUAL_REVIEW=1` (default on)
 - `CLOGEM_VISUAL_REVIEW_MODEL` (default `gemini-2.5-pro`)
 
-Requirements for screenshot capture:
+Requirements for screenshot capture: install it into Clogem's private environment with
 
-- `pip install playwright`
-- `playwright install chromium`
+```bash
+clogem install visual     # Playwright and the Chromium browser, about 300 MB; asks first
+clogem install visual --remove
+```
+
+It never touches your system Python. After a `clogem update` the new version has a fresh environment, so run the command again (`clogem doctor` tells you when that is needed).
 
 ---
 
@@ -1038,11 +1042,14 @@ Clogem supports local vector retrieval to find related logic beyond exact symbol
 - `CLOGEM_VECTOR_TOP_K` number of semantic matches
 - `CLOGEM_VECTOR_CHUNK_CHARS` chunk size
 
-Install optional deps:
+Install the optional dependencies into Clogem's private environment:
 
 ```bash
-pip install ".[vector]"
+clogem install vector     # LanceDB and sentence-transformers (includes PyTorch), about 1 GB; asks first
+clogem install vector --remove
 ```
+
+Vector search turns itself on once the packages import (unless `CLOGEM_VECTOR_RAG=0`). It never touches your system Python. From a source checkout you can still run `pip install ".[vector]"` yourself. `clogem doctor` shows whether each feature is active.
 
 ---
 

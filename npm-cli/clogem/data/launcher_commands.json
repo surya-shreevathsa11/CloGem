@@ -1,0 +1,17 @@
+{
+  "_comment": "Every command and flag the npm launcher handles. The launcher prints its help from this table (npm/bin/clogem.js) and the Python --help lists the same entries (clogem/cli.py); tests check both.",
+  "commands": [
+    {"name": "setup", "usage": "clogem setup [--yes] [--key-file PATH] [--shell-rc]", "summary": "install provider CLIs, save API keys privately and check that each provider works"},
+    {"name": "key", "usage": "clogem key [gemini|openai|claude|grok]", "summary": "add or replace one API key (typed hidden), or list which are saved"},
+    {"name": "doctor", "usage": "clogem doctor [--json] [--fix] [--offline]", "summary": "say what works and the exact fix for what does not"},
+    {"name": "update", "usage": "clogem update [--check]", "summary": "update to the newest version (--check only reports; exit 0 current, 1 update available, 2 could not check)"},
+    {"name": "uninstall", "usage": "clogem uninstall [--purge] [--yes]", "summary": "remove the app, and with --purge also your memory, history, settings and keys"},
+    {"name": "install", "usage": "clogem install vector|visual [--remove] [--yes]", "summary": "add or remove vector search or visual review in Clogem's private environment"},
+    {"name": "version", "usage": "clogem version", "summary": "print the version, Python version, install path and state folder"},
+    {"name": "cache", "usage": "clogem cache status|clear", "summary": "show or clear indexes, logs, history and memory"}
+  ],
+  "flags": [
+    {"name": "--version", "summary": "print the version report and exit"},
+    {"name": "--skip-setup", "summary": "skip the first-run setup wizard"}
+  ]
+}

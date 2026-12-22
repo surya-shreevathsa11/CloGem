@@ -67,7 +67,7 @@ function pythonInstallPlan({ platform, table, commandExists, uid, interactive, a
 // Commands that only report (no app needed): they must work before the first install.
 function needsApp(args) {
   const first = args[0];
-  return !["--help", "-h", "--version", "-V", "doctor"].includes(first);
+  return !["--help", "-h", "--version", "-V", "version", "doctor", "update", "uninstall"].includes(first);
 }
 
 module.exports = { loadTable, findManager, pythonInstallPlan, needsApp };

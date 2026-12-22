@@ -116,7 +116,25 @@ function updatePlan({ installed, latest, method, prefixWritable: writable, prefi
   return { action: "run", cmd: how.cmd, notesUrl, message: header };
 }
 
+// `clogem update --check`: report only. Exit 0 current, 1 an update is available, 2 could not check.
+function checkExitCode({ installed, latest }) {
+  if (!latest) return 2;
+  return compareVersions(installed, latest) < 0 ? 1 : 0;
+}
+
+function checkLines({ installed, latest }) {
+  const lines = [`Installed: ${installed}`, `Latest:    ${latest || "unknown (could not check)"}`];
+  if (latest && compareVersions(installed, latest) < 0) {
+    lines.push("An update is available. Run: clogem update");
+  } else if (latest) {
+    lines.push("You are up to date.");
+  }
+  return lines;
+}
+
 module.exports = {
+  checkExitCode,
+  checkLines,
   PKG,
   RELEASES,
   detectInstallMethod,

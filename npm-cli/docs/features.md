@@ -106,7 +106,7 @@ Goal: reduce missing-context mistakes during code generation.
 Clogem can enable semantic retrieval over the full repo:
 
 - Uses LanceDB + sentence-transformers (optional deps)
-- On by default when `pip install ".[vector]"` unless `CLOGEM_VECTOR_RAG=0`
+- On by default once `clogem install vector` has added the packages, unless `CLOGEM_VECTOR_RAG=0`
 - Index lives in the Clogem state folder (per repo), is updated incrementally, and never includes `.clogem/` or secret-looking files
 - Never downloads the embedding model automatically (`CLOGEM_VECTOR_ALLOW_DOWNLOAD=1` allows a one-time download)
 - Background index warmup on startup when enabled, only inside a git project (not your home folder)

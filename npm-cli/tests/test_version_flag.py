@@ -12,5 +12,5 @@ def test_version_flag_prints_and_exits_quickly_without_starting_a_session(tmp_pa
     proc = subprocess.run([sys.executable, "-m", "clogem.cli", "--version"], capture_output=True, text=True,
                           env=env, cwd=str(tmp_path), timeout=60, stdin=subprocess.DEVNULL)
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip().startswith("clogem ") and len(proc.stdout.strip().split()) == 2
+    assert proc.stdout.splitlines()[0].startswith("clogem ") and len(proc.stdout.splitlines()[0].split()) == 2
     assert not (tmp_path / "d" / "state").exists()  # nothing was created: it exited before start-up work
