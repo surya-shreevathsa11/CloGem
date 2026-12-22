@@ -15,3 +15,11 @@ def test_state_dir_is_isolated_from_real_home():
 
 def test_legacy_state_dir_does_not_point_at_repo_root():
     assert os.environ.get("CLOGEM_LEGACY_STATE_DIR", None) == ""
+
+
+def test_pdf_output_dir_is_isolated_per_test():
+    out = os.environ.get("CLOGEM_PDF_OUTPUT_DIR")
+    assert out
+    resolved = Path(out).resolve()
+    assert Path(tempfile.gettempdir()).resolve() in resolved.parents
+    assert Path(__file__).resolve().parents[1] not in (resolved, *resolved.parents)
