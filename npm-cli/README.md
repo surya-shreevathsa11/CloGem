@@ -30,6 +30,8 @@ The first run installs Clogem's own private Python environment (about a minute a
 
 Nothing is installed with `sudo` or a package manager without showing you the exact command and asking first.
 
+**About an npm notice.** Recent npm versions (11.x) print `install-scripts ... not yet covered by allowScripts` for `@shywolf/clogem`. It is harmless today: the install script only **copies** your old memory and history files when you upgrade from 0.1.9 and never deletes or downloads anything. To silence it, run `npm config set allow-scripts=@shywolf/clogem --location=user`, or install with `npm install -g --allow-scripts=@shywolf/clogem @shywolf/clogem`. A future npm may skip install scripts unless you allow them; if you are upgrading from 0.1.9, allow it first (or copy the two files by hand, see below).
+
 ## Your first five minutes
 
 1. **Set up and check.** Run `clogem setup`, then `clogem doctor`. Doctor lists what works and prints the exact fix for anything that does not.
@@ -87,7 +89,7 @@ npm uninstall -g @shywolf/clogem   # the last step, to remove the command itself
 
 A running session keeps working while you update, and killing an update at any point leaves the previous install usable. Clogem tells you once a day, on a terminal, when a newer version exists (turn that off with `CLOGEM_NO_UPDATE_CHECK=1`).
 
-**Upgrading from 0.1.9:** that version's `clogem update` deletes the folder where it kept your memory and history. The new package saves both files into the state folder first, so the upgrade is safe. If you run npm with scripts turned off (`ignore-scripts=true`), copy `~/.local/share/clogem/app/memory.json` and `~/.local/share/clogem/app/.clogem/session-history.jsonl` into `~/.local/share/clogem/state/` before updating. See the [install and update guide](https://github.com/surya-shreevathsa11/CloGem/blob/prod/npm-cli/docs/install-and-update.md).
+**Upgrading from 0.1.9:** that version's `clogem update` deletes the folder where it kept your memory and history. The new package saves both files into the state folder first, so the upgrade is safe. If you run npm with scripts turned off (`ignore-scripts=true`) or a future npm that needs scripts allowed, copy `~/.local/share/clogem/app/memory.json` and `~/.local/share/clogem/app/.clogem/session-history.jsonl` into `~/.local/share/clogem/state/` before updating. See the [install and update guide](https://github.com/surya-shreevathsa11/CloGem/blob/prod/npm-cli/docs/install-and-update.md).
 
 ## When something does not work
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Documentation
+
+- Explain the npm `install-scripts ... allowScripts` notice that newer npm versions print for the copy-only install script, and how to allow it.
+
 ## 0.2.0 (2026-12-23)
 
 ### Upgrading from 0.1.9

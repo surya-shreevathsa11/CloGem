@@ -94,3 +94,7 @@ After `git pull`, reinstall the pipx app from the repo root (same as [Part E —
 ```bash
 pipx install -e . --force
 ```
+
+## The npm install-scripts notice
+
+**About an npm notice.** Recent npm versions (11.x) print `install-scripts ... not yet covered by allowScripts` for `@shywolf/clogem`. It is harmless today: the install script only **copies** your old memory and history files when you upgrade from 0.1.9 and never deletes or downloads anything. To silence it, run `npm config set allow-scripts=@shywolf/clogem --location=user`, or install with `npm install -g --allow-scripts=@shywolf/clogem @shywolf/clogem`. A future npm may skip install scripts unless you allow them; if you are upgrading from 0.1.9, allow it first (or copy the two files by hand, see below).
