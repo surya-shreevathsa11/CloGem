@@ -843,6 +843,7 @@ While Clogem is running, you can change models without restarting:
 | `/mcp/plugins`                             | List configured MCP plugins                                                   |
 | `/mcp/tools <plugin>`                      | List tools published by a plugin                                              |
 | `/mcp/call <plugin> <tool> [json-args]`    | Invoke an MCP tool with JSON arguments                                        |
+| `/mcp/trust <plugin>`                      | Trust a plugin after checking the command it runs (needed before it starts)   |
 | `/rag/search <query>`                      | Run semantic search over the local full-repo vector index                     |
 | `/rag/status`                              | Vector index health (manifest, deps, path)                                  |
 | `/diff`                                    | Git diff for files Clogem wrote this session                                |
@@ -1105,6 +1106,12 @@ pip install ".[vector]"
 | `CLOGEM_MCP_DBSCHEMA_CMD`            | MCP server command for DB schema plugin alias                                                                                                    |
 | `CLOGEM_MCP_DBSCHEMA_ARGS`           | Args for DB schema MCP server command                                                                                                            |
 | `CLOGEM_MCP_PLUGINS_JSON`            | JSON registry for arbitrary MCP plugins (`name -> {cmd,args,env,timeout_sec}`)                                                                   |
+| `CLOGEM_MCP_<NAME>_ENV`              | Names (space or comma separated) of your own environment variables to hand to that plugin alias; JSON plugins use `"env_pass": [...]`                |
+| `CLOGEM_PASS_ENV`                    | Names of extra variables that child processes (provider CLIs, `/run`, validation) may inherit even though they look like secrets                  |
+| `CLOGEM_ALLOW_AUTORUN`               | `1` lets Clogem run model-written code after `/build` without asking (interactive terminals ask per command; `--yes` and god mode also allow it)  |
+| `CLOGEM_TRUST_WORKSPACE`             | `1` trusts the current folder for this session so Codex and Gemini get their folder-trust flags (never applies to restricted folders)             |
+| `CLOGEM_VALIDATION_NETWORK`          | `1` gives the Docker validation run phase network access (it has none by default; dependency installs always do)                                  |
+| `CLOGEM_DOCKER_MEMORY` / `_CPUS` / `_PIDS` | Docker validation limits (defaults `2g`, `2`, `512`)                                                                                         |
 | `CLOGEM_MCP_TIMEOUT_SEC`             | Default timeout for MCP plugin alias servers (default `60`)                                                                                      |
 | `CLOGEM_DEBUG`                       | `1`/`0` — enable debug logs for fallback/error paths that normally degrade gracefully                                                            |
 
@@ -1132,3 +1139,12 @@ pip install ".[vector]"
 **Keys (SDK):** `export OPENAI_API_KEY=...` · `export GEMINI_API_KEY=...` (or `GOOGLE_API_KEY`)  
 
 **Gemini for individuals:** `export GEMINI_API_KEY=...` · `export CLOGEM_GEMINI_BACKEND=sdk`  
+
+## Security notes: child processes
+
+- **Prompts travel over stdin**, never the command line, so other users on the machine cannot read them from the process list and size is not limited by argv. Grok's CLI only takes an argument: prompts above 100 KB use the SDK instead.
+- **Secrets are not inherited.** Provider CLIs receive only their own credentials (Codex: `OPENAI_API_KEY`, Gemini: `GEMINI_API_KEY`/`GOOGLE_API_KEY`, Grok: `XAI_API_KEY`). `/run`, `/test`, `/lint`, generated-code runs, MCP plugins and Docker clients get none. `CLOGEM_PASS_ENV` is the opt-in.
+- **Generated code never runs on its own.** Clogem asks per command; unattended runs need `--yes`, god mode or `CLOGEM_ALLOW_AUTORUN=1`. Local runs have no container isolation: use `--validation-docker` for that. The Docker sandbox has no network in its run phase, drops all capabilities, is read-only apart from `/tmp`, runs as your uid, and never contains `.env`, keys or credential files (`.env.example` stays).
+- **Folder trust is yours to give.** Clogem passes the provider CLIs their trust flags only for folders you confirmed once (stored in the state folder), for the session with `--yes`/god mode/`CLOGEM_TRUST_WORKSPACE=1`, and never in restricted folders.
+- **MCP plugins need `/mcp/trust <name>`.** Trust is tied to the exact command, arguments and variable names; any change asks again. Automatic context only calls trusted plugins, only for references you typed yourself, and marks the result as untrusted data.
+- **`/github/clone`** accepts only `owner/repo` or a github.com URL, refuses names git could read as options, and clones into a new folder inside the current one.
