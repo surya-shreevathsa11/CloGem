@@ -38,16 +38,48 @@ def _config_snapshot():
         return None
 
 
+_SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules", ".mypy_cache", ".ruff_cache", ".venv", "venv"}
+
+
+def _tree_snapshot():
+    """Every file in the package folder (tracked or ignored), except caches that Python and pytest manage."""
+    found = {}
+    for root, dirs, files in os.walk(_PKG_DIR):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.endswith(".egg-info")]
+        for name in files:
+            if name.endswith(".pyc"):
+                continue
+            path = os.path.join(root, name)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            found[os.path.relpath(path, _PKG_DIR)] = (st.st_size, st.st_mtime_ns)
+    return found
+
+
 def pytest_sessionstart(session):
     _BEFORE["n"] = _count()
     _BEFORE["pdfs"] = _pdfs()
     _BEFORE["config"] = _config_snapshot()
+    _BEFORE["tree"] = _tree_snapshot()
 
 
 def pytest_sessionfinish(session, exitstatus):
     new_pdfs = sorted(_pdfs() - _BEFORE.get("pdfs", set()))
     if new_pdfs:
         print("\nPDF OUTPUT LEAK: tests left new files: " + ", ".join(str(p) for p in new_pdfs))
+        session.exitstatus = 1
+    before_tree, after_tree = _BEFORE.get("tree", {}), _tree_snapshot()
+    added = sorted(set(after_tree) - set(before_tree))
+    if added:
+        print("\nREPO LEAK: tests left new files in the package folder: " + ", ".join(added[:10]))
+        session.exitstatus = 1
+    # The developer's own memory and history files must not even be touched.
+    changed = sorted(p for p in ("memory.json", os.path.join(".clogem", "session-history.jsonl"))
+                     if p in before_tree and after_tree.get(p) != before_tree[p])
+    if changed:
+        print("\nREPO LEAK: tests modified: " + ", ".join(changed))
         session.exitstatus = 1
     if _config_snapshot() != _BEFORE.get("config"):
         print(f"\nISOLATION FAILURE: tests changed the real config folder {_REAL_CONFIG}")
@@ -70,6 +102,9 @@ def _isolated_clogem_state(monkeypatch):
     monkeypatch.setenv("CLOGEM_LEGACY_STATE_DIR", "")
     # User-level settings and the key file never touch the developer's real ~/.config/clogem.
     monkeypatch.setenv("CLOGEM_CONFIG_DIR", os.path.join(home, "config"))
+    # Turn traces default to .clogem/logs inside the working directory, which for some tests is this
+    # repository. Send them to the test's own folder (the CLI subprocesses inherit it).
+    monkeypatch.setenv("CLOGEM_LOG_DIR", os.path.join(home, "logs"))
     # No network calls from doctor or setup checks inside tests.
     monkeypatch.setenv("CLOGEM_DOCTOR_OFFLINE", "1")
     pdf_dir = os.path.join(home, "pdf-output")

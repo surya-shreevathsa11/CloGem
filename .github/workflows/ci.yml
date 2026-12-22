@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    branches: ["prod"]
   pull_request:
 
 defaults:
@@ -72,6 +72,9 @@ jobs:
 
       - name: Test collection smoke check
         run: python -m pytest --collect-only -q
+
+      - name: package.json and pyproject.toml versions match
+        run: python -m pytest tests/test_versions.py -q -p no:cacheprovider
 
   package:
     name: Package build checks
@@ -152,3 +155,30 @@ jobs:
 
       - name: Run launcher tests
         run: node --test tests/test_npm_python_host.js tests/test_npm_launcher.js
+
+  smoke:
+    name: Install smoke test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: [test, quality]
+    strategy:
+      fail-fast: false
+      matrix:
+        # Native Windows is not supported (WSL is Linux, so the Ubuntu job covers it).
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pack, install into a clean HOME, run setup, doctor, update --check and uninstall
+        run: python scripts/smoke_install.py

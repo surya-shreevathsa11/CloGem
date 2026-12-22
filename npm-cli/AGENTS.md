@@ -27,7 +27,7 @@ Clogem is a Python CLI tool that orchestrates OpenAI Codex and Google Gemini int
 
 ## When Reviewing (Phase 3)
 
-- Run `git diff main...HEAD` to see all changes
+- Run `git diff prod...HEAD` to see all changes
 - Read the GitHub issue to verify requirements are met
 - Trace changes through the full codebase — not just the diff
 - **Check that tests were added/updated** for every code change
