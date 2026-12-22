@@ -160,3 +160,9 @@ def test_root_readme_matches_the_product():
 def test_issue_templates_have_front_matter():
     for name in ("bug_report.md", "feature_request.md"):
         assert (ROOT / ".github" / "ISSUE_TEMPLATE" / name).read_text(encoding="utf-8").startswith("---\nname:")
+
+
+def test_readme_explains_the_npm_install_scripts_notice():
+    text = README.read_text(encoding="utf-8")
+    assert "allow-scripts=@shywolf/clogem" in text and "install-scripts" in text
+    assert "allow-scripts" in (DOCS / "install-and-update.md").read_text(encoding="utf-8")
