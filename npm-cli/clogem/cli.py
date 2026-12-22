@@ -110,6 +110,13 @@ async def async_main():
     from clogem.services.routing import parse_session_directive
     from clogem.integrations.visual_review import capture_frontend_screenshot
 
+    try:
+        from importlib.metadata import version as _pkg_version
+
+        _clogem_version = _pkg_version("clogem")
+    except Exception:  # noqa: BLE001 - a source checkout may not be installed
+        _clogem_version = "unknown"
+
     _ap = argparse.ArgumentParser(
         prog="clogem",
         description="Clogem: Codex + Gemini dual-agent loop (generate, review, improve).",
@@ -201,6 +208,11 @@ async def async_main():
         metavar="PATH",
         default=None,
         help="Project folder to use instead of the current directory (or set CLOGEM_WORKSPACE).",
+    )
+
+    _ap.add_argument(
+        "--version", action="version", version=f"clogem {_clogem_version}",
+        help="Print the version and exit.",
     )
 
     _subparsers = _ap.add_subparsers(dest="subcommand")
@@ -467,7 +479,7 @@ async def async_main():
         )
 
     ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    AI_PATH = os.path.join(ROOT, ".ai")
+    AI_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai")
     from clogem.core.paths import ensure_private_dir, state_dir as _state_dir
     from clogem.state.state_migration import migrate_legacy_state
 

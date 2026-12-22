@@ -14,7 +14,8 @@ All commands available in a `clogem` session, sorted alphabetically.
 | `clogem cache status` | List what Clogem stores (indexes, logs, history, memory, downloaded model) with sizes and paths | Built-in subcommand. Works without any provider installed |
 | `clogem cache clear <stores>` | Clear named stores: `vector`, `symbols`, `logs`, `history`, `memory`, `model`, or `all` (indexes and logs only) | `--yes` skips the confirmation (required without a terminal); `--all-repos` covers every repo's indexes. `history`, `memory` and `model` must be named and cannot be recovered |
 | `clogem key` | Add or replace one API key later (typed hidden) | `clogem key gemini`, or `clogem key` to see which keys are saved (last four characters only). Also `claude`, `grok`, `openai`. A key can be piped in |
-| `clogem update` | Update the npm install and refresh the private app | `npm install -g @shywolf/clogem` first. Does not apply to a git-clone install |
+| `clogem update` | Check the newest version and update (`Already on x.y.z.` when current), then rebuild the app with progress | Uses the update command for how Clogem was installed (npm, pnpm, yarn, bun, volta). On a non-writable npm folder it offers an install into `~/.local`. Nothing changes if it fails. Does not apply to a git-clone install |
+| `clogem --version` | Print the version | Works before the app is installed |
 | `clogem --god-mode` | Start with all permissions pre-granted (no approval prompts) | Pass the flag, or set `CLOGEM_GOD_MODE=1`, or `god_mode = true` in `.clogem.toml` |
 | `clogem --role-provider ROLE=PROVIDER` | Map a role to a provider at startup (repeatable) | e.g. `--role-provider coder=claude reviewer=gemini` |
 | `clogem --validation-docker` | Prefer Docker sandbox for test/lint/typecheck | Pass the flag, or set `CLOGEM_VALIDATION_DOCKER=1` |

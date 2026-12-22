@@ -30,7 +30,8 @@ def test_host_tools_use_homebrew_on_mac_and_apt_on_linux():
     linux = host_install_command(
         "linux",
         ["git", "curl", "npm"],
-        lambda name: "/usr/bin/apt-get" if name == "apt-get" else None,
+        lambda name: f"/usr/bin/{name}" if name in ("apt-get", "sudo") else None,
+        uid=1000,
     )
     assert linux == (
         "sudo",
@@ -43,7 +44,7 @@ def test_host_tools_use_homebrew_on_mac_and_apt_on_linux():
         "nodejs",
         "npm",
     )
-    assert host_install_command("linux", [], lambda _name: "/usr/bin/apt-get") is None
+    assert host_install_command("linux", [], lambda _name: "/usr/bin/apt-get", uid=1000) is None
 
 
 def test_setup_installs_missing_host_tools_before_companions(tmp_path: Path):
@@ -100,20 +101,6 @@ def test_key_command_rejects_an_unknown_provider(tmp_path: Path):
     )
     assert code == 2
     assert any("gemini" in note and "openai" in note for note in notes)
-
-
-def test_render_and_parse_powershell_shell_block():
-    block = render_shell_block(
-        {
-            "GEMINI_API_KEY": "value with spaces",
-            "CLOGEM_GEMINI_BACKEND": "sdk",
-        },
-        powershell=True,
-    )
-    parsed = block.join(["prefix\n", "suffix\n"])
-    values = parse_shell_block(parsed)
-    assert values["GEMINI_API_KEY"] == "value with spaces"
-    assert values["CLOGEM_GEMINI_BACKEND"] == "sdk"
 
 
 def test_clogem_data_dir_follows_each_platform(tmp_path: Path, monkeypatch):

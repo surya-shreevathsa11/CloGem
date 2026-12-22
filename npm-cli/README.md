@@ -40,8 +40,8 @@ clogem
 
 On first run, choose **Quick setup** (default). It installs Codex, asks for your Gemini key (so the Gemini CLI is not needed), saves keys in a private file and ends by checking that each provider really works. Choose **Skip for now** to do it later.
 
-- Works on **macOS**, **Linux**, and **Windows**
-- Installs missing host tools per OS (Homebrew on macOS; apt/dnf/pacman on Linux; manual guidance on Windows)
+- Works on **macOS**, **Linux** and **Windows through WSL**. Native Windows is not supported: the launcher says so and shows the WSL steps
+- Needs **Node.js 20+**. Setup asks before it installs anything with a package manager (Homebrew on macOS; apt, dnf, zypper, apk or pacman on Linux) and shows the exact command first
 - You can add optional providers later with `clogem setup` and choosing full setup
 - Add or update one key anytime with `clogem key gemini` (or `openai`, `claude`, `grok`). The key is typed hidden and never shown again
 - If something is not working, run `clogem doctor`: it says what is wrong and the exact command that fixes it
@@ -112,7 +112,7 @@ Clogem is optimized for engineering quality on larger tasks by adding review and
 ### 3) Frontend Rules for UI-heavy Builds
 
 - **Standalone:** strong general-purpose UI generation, but no consistent quality bar for markup, accessibility or responsiveness.
-- **Clogem:** when a `/build` names a frontend toolchain (Tailwind, React, Vue, ...), strict rules from `.ai/FRONTEND.md` (semantic HTML, accessibility, responsive CSS, restrained visual style) are added to the prompts, and the visual review checks the result.
+- **Clogem:** when a `/build` names a frontend toolchain (Tailwind, React, Vue, ...), strict rules from `clogem/ai/FRONTEND.md` (semantic HTML, accessibility, responsive CSS, restrained visual style) are added to the prompts, and the visual review checks the result.
 
 ### 4) Persistent Context + Managed Memory
 
@@ -159,14 +159,11 @@ ai_automation/
 │   ├── integrations/
 │   ├── runtime/
 │   ├── services/
+│   ├── ai/             # CODEX.md, GEMINI.md, FRONTEND.md prompt rules
+│   ├── data/           # host_tools.json: package names per package manager
 │   └── __init__.py
 ├── tests/
 │   └── test_frontend_detection.py
-│
-├── .ai/
-│   ├── CODEX.md
-│   ├── GEMINI.md
-│   └── FRONTEND.md
 │
 ├── setup.py
 ├── README.md
@@ -186,7 +183,7 @@ ai_automation/
 | **Grok CLI** (`grok`) | Optional but recommended. Default **planner** when installed. Install script: `curl -fsSL https://x.ai/cli/install.sh \| bash`, then `grok` to sign in. Without it, planning stays on Codex. |
 | **API keys** | For **individuals**: `GEMINI_API_KEY` (from [AI Studio](https://aistudio.google.com/apikey)) is the recommended Gemini path — set `CLOGEM_GEMINI_BACKEND=sdk` (not `auto`; see below). Also: `OPENAI_API_KEY` for the Codex SDK path; optional `ANTHROPIC_API_KEY` for Claude roles; optional `XAI_API_KEY` for the Grok API when the `grok` CLI is not used. |
 
-On **Windows**, you can use **WSL** (below) or native installs if `python3`, `pipx`, `node`, `codex`, and `gemini` are on your `PATH`.
+On **Windows**, use **WSL** (below). Native Windows is not supported.
 
 ---
 
@@ -201,7 +198,7 @@ clogem
 
 You need **Node.js 20+** and **Python 3.10+**. The `clogem` command creates a private virtualenv, installs the app, and on the first launch runs `clogem setup`.
 
-If Python is missing or has no `venv` module, clogem installs it for the OS it is running on. On a Mac that is `brew install python@3.12` (Homebrew paths under `/opt/homebrew` and `/usr/local` are checked first). On Linux it uses `apt`, `dnf`, or `pacman`. A Mac never gets the Debian `apt install python3-venv` text that Python itself prints when `venv` is missing.
+If Python is missing or has no `venv` module, clogem installs it for the OS it is running on. On a Mac that is `brew install python@3.12` (Homebrew paths under `/opt/homebrew` and `/usr/local` are checked first). On Linux it uses `apt`, `dnf`, `zypper`, `apk`, or `pacman`, from one table (`clogem/data/host_tools.json`) that the launcher and `clogem setup` both read. It always asks first and shows the exact command; without a terminal it only prints the command (pass `--yes` to allow it). It skips `sudo` when you are root, and tells you when `sudo` is missing. A Mac never gets the Debian `apt install python3-venv` text that Python itself prints when `venv` is missing.
 
 Git, curl, and Node.js are installed the same way when they are missing: Homebrew on a Mac, and `apt`, `dnf`, or `pacman` on Linux. Machines that already have them are left alone. Codex, Gemini, Claude Code, and Grok then install with the same commands on both systems.
 
@@ -226,11 +223,17 @@ clogem key gemini
 
 The same command takes `claude`, `grok`, or `openai`. `clogem key` with no name shows which are saved, showing only the last four characters. Pipe a key in with `echo "$KEY" | clogem key openai`. `clogem --skip-setup` skips the first-run wizard.
 
-When a new version is published, update from the terminal. This replaces the installed copy and refreshes the private app on the next start. You do not uninstall or delete anything first.
+The first start installs the app (about a minute, about 200 MB, once) with a progress line for each of three steps. The full pip output is written to `~/.local/share/clogem/logs/install.log`; on failure Clogem prints the last lines, a hint for network, proxy or private-index problems, the log path and the command to retry. Dependencies are installed with the pinned versions in `constraints.txt`, so a clean install next month matches the one that was tested. `clogem --version`, `clogem --help` and `clogem doctor` work before the app is installed.
+
+When a new version is published, update from the terminal:
 
 ```bash
 clogem update
 ```
+
+It compares the installed version with the newest published one. If they match it prints `Already on 0.x.y.` and touches nothing. Otherwise it prints `old -> new`, runs the update command for how you installed Clogem (`npm`, `pnpm`, `yarn`, `bun` or `volta`; for `npx` and source checkouts it explains what to do), rebuilds the app right away with visible progress, and prints the release notes link. If npm's global folder is not writable (system Node installed with `apt` or `dnf`) it says so and offers an install into `~/.local` (no sudo), or prints the `sudo` and nvm alternatives. If anything fails, your current install is left exactly as it was.
+
+The app is installed in its own folder per version, and the switch to a new version is one atomic step. A session that is already running keeps working while you update, killing an install at any point leaves the previous one usable, and two terminals that start at the same time end with one working install.
 
 ## Workspace and file safety
 
@@ -261,7 +264,8 @@ Clogem keeps your memory and history **outside** the app folder, so `clogem upda
 
 | What | Where (Linux; macOS uses `~/Library/Application Support/clogem`) |
 |---|---|
-| App code and private Python environment | `~/.local/share/clogem/app` and `~/.local/share/clogem/venv` (replaced on update) |
+| App code and private Python environment | `~/.local/share/clogem/versions/<version>-<id>/` (one per version; the `current` file names the active one; old ones are removed once no session uses them) |
+| Install log | `~/.local/share/clogem/logs/install.log` |
 | Memory and session history (`/resume`) | `~/.local/share/clogem/state/` |
 | Search indexes (vector index, symbol index) for each repo | `~/.local/share/clogem/state/repos/<id>/` |
 | Plan and last-turn trace | `.clogem/` in your project. Clogem adds a `.clogem/.gitignore`, so these never show up in `git status` |
@@ -282,7 +286,7 @@ Memory, history and the downloaded embedding model are never cleared by `all`. C
 
 Anything saved to history or a trace is passed through a redaction step first, so common API key formats, bearer tokens and `Authorization` headers are replaced with `[REDACTED:...]`. This applies to stored copies only; it does not change what is sent to a model.
 
-**Upgrading from 0.1.9:** older versions kept `memory.json` and the history inside the app folder. The first start after upgrading moves them to the state folder. If you update with `clogem update` from 0.1.9, the old launcher deletes the app folder before the new one can save it, so for that one upgrade use `npm install -g @shywolf/clogem@latest` instead, then start `clogem`. (Back up `~/.local/share/clogem/app/memory.json` first if it matters.)
+**Upgrading from 0.1.9:** older versions kept `memory.json` and the history inside the app folder. The first start after upgrading moves them to the state folder. If you update with `clogem update` from 0.1.9, the old launcher deletes the app folder before the new one can save it, so for that one upgrade use `npm install -g @shywolf/clogem@latest` instead, then start `clogem`. (Back up `~/.local/share/clogem/app/memory.json` first if it matters.) In the versions after 0.1.9, `clogem update` never deletes your state, and the old `app` and `venv` folders are removed after the new install is verified and no session is using them.
 
 ## Full installation from a git clone (end-to-end)
 
@@ -577,12 +581,6 @@ The binary lands in `~/.grok/bin`. The installer adds that directory to your she
 ```bash
 export PATH="$HOME/.grok/bin:$PATH"
 grok --version
-```
-
-Windows (PowerShell):
-
-```powershell
-irm https://x.ai/cli/install.ps1 | iex
 ```
 
 ### Sign in
@@ -946,7 +944,7 @@ Optional limits: `CLOGEM_AT_MAX_FILE_BYTES` (default `400000`), `CLOGEM_AT_MAX_T
 
 ### Frontend rules (UI-heavy frontend tasks)
 
-For **frontend-heavy** `/build` tasks (for example a prompt that names Tailwind, React, Vue, Svelte, or asks for an HTML/CSS/JS UI), clogem adds the strict rules in `.ai/FRONTEND.md` to the draft, fix and review prompts: semantic HTML, keyboard and screen-reader accessibility, mobile-first responsive CSS, a small consistent visual system, and surgical edits when you provide existing markup.
+For **frontend-heavy** `/build` tasks (for example a prompt that names Tailwind, React, Vue, Svelte, or asks for an HTML/CSS/JS UI), clogem adds the strict rules in `clogem/ai/FRONTEND.md` to the draft, fix and review prompts: semantic HTML, keyboard and screen-reader accessibility, mobile-first responsive CSS, a small consistent visual system, and surgical edits when you provide existing markup.
 
 Generic requests such as "build a landing page" are handled by the normal pipeline; the strict rules apply only when you name a frontend toolchain. Rules apply only on `/build`. A plain question stays a conversation.
 
