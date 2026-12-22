@@ -15,7 +15,10 @@ All commands available in a `clogem` session, sorted alphabetically.
 | `clogem cache clear <stores>` | Clear named stores: `vector`, `symbols`, `logs`, `history`, `memory`, `model`, or `all` (indexes and logs only) | `--yes` skips the confirmation (required without a terminal); `--all-repos` covers every repo's indexes. `history`, `memory` and `model` must be named and cannot be recovered |
 | `clogem key` | Add or replace one API key later (typed hidden) | `clogem key gemini`, or `clogem key` to see which keys are saved (last four characters only). Also `claude`, `grok`, `openai`. A key can be piped in |
 | `clogem update` | Check the newest version and update (`Already on x.y.z.` when current), then rebuild the app with progress | Uses the update command for how Clogem was installed (npm, pnpm, yarn, bun, volta). On a non-writable npm folder it offers an install into `~/.local`. Nothing changes if it fails. Does not apply to a git-clone install |
-| `clogem --version` | Print the version | Works before the app is installed |
+| `clogem --version` / `clogem version` | Print the version, Python version, install path and state folder | Works before the app is installed |
+| `clogem install vector\|visual` | Add (or `--remove`) vector search or visual review in the private environment | Asks first, shows the download size, `--yes` skips the question. Never touches the system Python |
+| `clogem uninstall` | Remove the app; `--purge` also removes memory, history, settings and keys | Lists exactly what will be deleted and asks; `--yes` skips the question. Never deletes outside Clogem's folders |
+| `clogem update --check` | Report current and newest version only | Exit 0 current, 1 update available, 2 could not check |
 | `clogem --god-mode` | Start with all permissions pre-granted (no approval prompts) | Pass the flag, or set `CLOGEM_GOD_MODE=1`, or `god_mode = true` in `.clogem.toml` |
 | `clogem --role-provider ROLE=PROVIDER` | Map a role to a provider at startup (repeatable) | e.g. `--role-provider coder=claude reviewer=gemini` |
 | `clogem --validation-docker` | Prefer Docker sandbox for test/lint/typecheck | Pass the flag, or set `CLOGEM_VALIDATION_DOCKER=1` |
@@ -147,11 +150,11 @@ Require at least one MCP plugin to be configured via `CLOGEM_MCP_PLUGINS_JSON` (
 
 ## RAG / vector search commands
 
-Require the `vector` optional dependency group (`pip install ".[vector]"`) and `CLOGEM_VECTOR_RAG=1`.
+Require the `vector` feature (`clogem install vector`) and `CLOGEM_VECTOR_RAG=1`.
 
 | Command | What it does | How to enable |
 |---------|-------------|---------------|
-| `/rag/search <query>` | Semantic search across the full local repo vector index | `pip install ".[vector]"` and `CLOGEM_VECTOR_RAG=1` |
+| `/rag/search <query>` | Semantic search across the full local repo vector index | `clogem install vector` and `CLOGEM_VECTOR_RAG=1` |
 | `/rag/status` | Show the vector index path, manifest stats, dependency availability, and why vector search is unavailable (for example, the model is not downloaded) | Always available (shows unavailable if deps missing) |
 
 ---

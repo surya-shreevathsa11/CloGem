@@ -11,19 +11,10 @@ const platformLib = require("../lib/platform.js");
 const hosttools = require("../lib/hosttools.js");
 const installLib = require("../lib/install.js");
 const updateLib = require("../lib/update.js");
+const uninstallLib = require("../lib/uninstall.js");
+const { clogemDataDir, clogemConfigDir, preserveLegacyState } = require("../lib/legacy.js");
 
 const pkgRoot = path.resolve(__dirname, "..", "..");
-
-function clogemDataDir(env = process.env, platform = process.platform, home = os.homedir()) {
-  const override = (env.CLOGEM_HOME || "").trim();
-  if (override) {
-    return override;
-  }
-  if (platform === "darwin") {
-    return path.join(home, "Library", "Application Support", "clogem");
-  }
-  return path.join(home, ".local", "share", "clogem");
-}
 
 const dataDir = clogemDataDir();
 const stateDir = path.join(dataDir, "state");
@@ -212,23 +203,6 @@ function scrubInstallLog(platform, log) {
 
 function venvFailureNeedsPython(log) {
   return /ensurepip|python3-venv|no module named ['"]venv['"]|debian\/ubuntu/i.test(String(log || ""));
-}
-
-function preserveLegacyState(appDir, stateDirPath, fsImpl = fs) {
-  const pairs = [
-    [path.join(appDir, "memory.json"), path.join(stateDirPath, "memory.json")],
-    [path.join(appDir, ".clogem", "session-history.jsonl"), path.join(stateDirPath, "session-history.jsonl")],
-  ];
-  for (const [from, to] of pairs) {
-    try {
-      if (fsImpl.existsSync(from) && !fsImpl.existsSync(to)) {
-        fsImpl.mkdirSync(stateDirPath, { recursive: true, mode: 0o700 });
-        fsImpl.copyFileSync(from, to);
-      }
-    } catch (_err) {
-      // Best effort: never block an update on state preservation.
-    }
-  }
 }
 
 // True when some running process was started from the old-layout venv.
@@ -426,19 +400,37 @@ async function ensureApp() {
 }
 
 // ------------------------------------------------------------------ before the app exists
+function commandTable() {
+  return JSON.parse(fs.readFileSync(path.join(pkgRoot, "clogem", "data", "launcher_commands.json"), "utf8"));
+}
+
 function launcherHelp() {
+  const table = commandTable();
+  const lines = ["clogem: Codex drafts, Gemini reviews, with validation and repo awareness.", "", "Commands:"];
+  for (const item of table.commands) {
+    lines.push(`  ${item.usage}`, `      ${item.summary}`);
+  }
+  lines.push("", "Flags:");
+  for (const item of table.flags) {
+    lines.push(`  ${item.name}`, `      ${item.summary}`);
+  }
+  lines.push(
+    "",
+    "Run clogem with no arguments to start a session. The first start installs the app (about a minute, once).",
+    "The full session help is available once the app is installed: run clogem --help again after the first start.",
+  );
+  return lines.join("\n");
+}
+
+// What `clogem --version` prints when the app is not installed yet (the installed app prints its own, fuller report).
+function launcherVersionLines() {
   return [
-    "clogem: Codex drafts, Gemini reviews, with validation and repo awareness.",
-    "",
-    "  clogem               start a session (the first run installs the app, about a minute)",
-    "  clogem setup         install provider CLIs, save keys, check that each provider works",
-    "  clogem key <name>    add or replace one API key",
-    "  clogem doctor        say what works and the exact fix for what does not",
-    "  clogem update        update to the newest version",
-    "  clogem --version     print the version",
-    "",
-    "Full help is available once the app is installed: run clogem --help again after the first start.",
-  ].join("\n");
+    `clogem ${packageVersion()}`,
+    `node ${process.versions.node} (${process.execPath})`,
+    `installed at ${pkgRoot}`,
+    `data: ${dataDir}`,
+    "app: not installed yet (the first run installs it)",
+  ];
 }
 
 function launcherDoctor() {
@@ -472,8 +464,13 @@ function latestPublished() {
   return out.status === 0 && /^\d+\.\d+\.\d+/.test(text) ? text : null;
 }
 
-async function updateClogem() {
+async function updateClogem(args = []) {
   const installed = packageVersion();
+  if (args.includes("--check")) {
+    const latest = latestPublished();
+    console.log(updateLib.checkLines({ installed, latest }).join("\n"));
+    return updateLib.checkExitCode({ installed, latest });
+  }
   const method = updateLib.detectInstallMethod(fs.realpathSync(pkgRoot));
   const how = updateLib.updateCommand(method);
   if (!how.cmd) {
@@ -536,6 +533,61 @@ async function updateClogem() {
   return 0;
 }
 
+// ------------------------------------------------------------------ uninstall
+async function uninstallClogem(args) {
+  const purge = args.includes("--purge");
+  const configDir = clogemConfigDir();
+  const home = os.homedir();
+  const plan = uninstallLib.planUninstall({ dataDir, configDir, home, purge });
+  if (plan.refused) {
+    console.error(plan.refused);
+    return /^Nothing/.test(plan.refused) ? 0 : 1;
+  }
+  const live = uninstallLib.liveSessionPids(dataDir, installLib.pidAlive);
+  if (live.length) {
+    console.error(`Clogem is running (process ${live.join(", ")}). Close those sessions, then run clogem uninstall again.`);
+    return 1;
+  }
+  const savedKeys = uninstallLib.readKeyFile(path.join(configDir, "env"));
+  const rcPlans = uninstallLib.planRcBlocks({ home, savedKeys, purge });
+  console.log(purge ? "clogem uninstall --purge will delete:" : "clogem uninstall will remove the app:");
+  for (const p of plan.remove) {
+    console.log(`  ${p}`);
+  }
+  for (const r of rcPlans.filter((x) => x.remove)) {
+    console.log(`  the old Clogem block in ${r.file} (a backup is kept)`);
+  }
+  console.log("It will keep:");
+  for (const k of plan.keep) {
+    console.log(`  ${k.what} (${k.where})`);
+  }
+  for (const r of rcPlans.filter((x) => !x.remove)) {
+    console.log(`  the old Clogem block in ${r.file}: ${r.why}`);
+  }
+  if (!purge && plan.keep.length > 1) {
+    console.log("Add --purge to delete your memory, history, settings and keys as well.");
+  }
+  if (!assumeYes()) {
+    if (!process.stdin.isTTY) {
+      console.error("There is no terminal to confirm on. Run it again with --yes to go ahead.");
+      return 1;
+    }
+    if (!(await confirm(purge ? "Delete all of this permanently?" : "Remove the app now?", !purge))) {
+      console.log("Nothing was changed.");
+      return 1;
+    }
+  }
+  uninstallLib.execute(plan);
+  for (const r of rcPlans.filter((x) => x.remove)) {
+    const backup = uninstallLib.removeRcBlock(r.file);
+    if (backup) console.log(`Removed the old block from ${r.file}. Backup: ${backup}`);
+  }
+  console.log("Done. The Clogem app and its environment are removed.");
+  const method = updateLib.detectInstallMethod(fs.realpathSync(pkgRoot));
+  console.log(`Last step, remove the command itself:\n  ${uninstallLib.removePackageCommand(method)}`);
+  return 0;
+}
+
 // ------------------------------------------------------------------ main
 async function main() {
   const args = process.argv.slice(2).filter((arg) => arg !== "--skip-setup");
@@ -562,12 +614,19 @@ async function main() {
     console.error(`clogem: ${warning}`);
   }
 
-  if (args[0] === "--version" || args[0] === "-V") {
-    console.log(`clogem ${packageVersion()}`);
+  if (args[0] === "--version" || args[0] === "-V" || args[0] === "version") {
+    const name = installLib.readyVersion(dataDir, packageVersion());
+    if (name) {
+      process.exit(run(installLib.venvClogemPath(dataDir, name), ["--version"]));
+    }
+    console.log(launcherVersionLines().join("\n"));
     return;
   }
   if (args[0] === "update") {
-    process.exit(await updateClogem());
+    process.exit(await updateClogem(args.slice(1)));
+  }
+  if (args[0] === "uninstall") {
+    process.exit(await uninstallClogem(args.slice(1)));
   }
   if (args[0] === "__bootstrap") {
     await ensureApp();
@@ -617,4 +676,5 @@ module.exports = {
   legacyInUse,
   assumeYes,
   launcherHelp,
+  launcherVersionLines,
 };

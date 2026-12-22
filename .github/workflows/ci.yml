@@ -128,7 +128,7 @@ jobs:
           import os, clogem
           base = os.path.dirname(clogem.__file__)
           assert "site-packages" in base, base
-          for rel in ("ai/CODEX.md", "ai/GEMINI.md", "ai/FRONTEND.md", "data/host_tools.json"):
+          for rel in ("ai/CODEX.md", "ai/GEMINI.md", "ai/FRONTEND.md", "data/host_tools.json", "data/launcher_commands.json"):
               assert os.path.isfile(os.path.join(base, rel)), rel
           print("installed package ok:", base)
           PY

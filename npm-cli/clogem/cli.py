@@ -110,19 +110,44 @@ async def async_main():
     from clogem.services.routing import parse_session_directive
     from clogem.integrations.visual_review import capture_frontend_screenshot
 
-    try:
-        from importlib.metadata import version as _pkg_version
+    class _VersionAction(argparse.Action):
+        def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help=None):
+            super().__init__(option_strings=option_strings, dest=dest, default=default, nargs=0, help=help)
 
-        _clogem_version = _pkg_version("clogem")
-    except Exception:  # noqa: BLE001 - a source checkout may not be installed
-        _clogem_version = "unknown"
+        def __call__(self, parser, namespace, values, option_string=None):
+            from clogem.services.version_info import version_report
+
+            print("\n".join(version_report()))
+            parser.exit()
+
+    def _launcher_commands_help() -> str:
+        """The commands and flags the npm launcher handles, from the table the launcher also reads."""
+        import json as _json
+
+        try:
+            table = _json.loads(
+                (Path(__file__).resolve().parent / "data" / "launcher_commands.json").read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            return ""
+        lines = ["Commands:"]
+        for item in table.get("commands", []):
+            lines.append(f"  {item['usage']}")
+            lines.append(f"      {item['summary']}")
+        lines.append("")
+        lines.append("Flags:")
+        for item in table.get("flags", []):
+            lines.append(f"  {item['name']}")
+            lines.append(f"      {item['summary']}")
+        return "\n".join(lines) + "\n\n"
 
     _ap = argparse.ArgumentParser(
         prog="clogem",
         description="Clogem: Codex + Gemini dual-agent loop (generate, review, improve).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "LLM models are chosen separately for Codex (draft/improve) and Gemini (review/summary).\n"
+            _launcher_commands_help()
+            + "LLM models are chosen separately for Codex (draft/improve) and Gemini (review/summary).\n"
             "Omit both flags to let each CLI use its default model (no -m passed).\n"
             "\n"
             "Examples:\n"
@@ -211,8 +236,13 @@ async def async_main():
     )
 
     _ap.add_argument(
-        "--version", action="version", version=f"clogem {_clogem_version}",
-        help="Print the version and exit.",
+        "--version", action=_VersionAction,
+        help="Print the version, Python version, install path and state folder, then exit.",
+    )
+
+    _ap.add_argument(
+        "--skip-setup", action="store_true",
+        help="Skip the first-run setup wizard (handled by the npm launcher).",
     )
 
     _subparsers = _ap.add_subparsers(dest="subcommand")
@@ -260,6 +290,19 @@ async def async_main():
         help="gemini, claude, grok, or openai. Omit to list which keys are saved.",
     )
 
+    _install_sp = _subparsers.add_parser(
+        "install",
+        help="Add or remove vector search or visual review in Clogem's private environment.",
+    )
+    _install_sp.add_argument("feature", help="vector or visual")
+    _install_sp.add_argument("--remove", action="store_true", help="Remove the feature instead of installing it.")
+    _install_sp.add_argument("--yes", action="store_true", help="Do not ask for confirmation.")
+    for _launcher_only in ("update", "uninstall"):
+        _subparsers.add_parser(_launcher_only, help="Handled by the npm launcher (run it as: clogem " + _launcher_only + ").")
+    _subparsers.add_parser(
+        "version",
+        help="Print the version, Python version, install path and state folder.",
+    )
     _doctor_sp = _subparsers.add_parser(
         "doctor",
         help="Check what works and what does not, with the exact fix for each problem.",
@@ -303,6 +346,25 @@ async def async_main():
                 all_repos=bool(getattr(_args, "all_repos", False)),
             )
         )
+    if getattr(_args, "subcommand", None) in ("update", "uninstall"):
+        sys.stderr.write(
+            f"clogem {_args.subcommand} is handled by the npm launcher. Run it with the clogem command from "
+            "your npm install (npm install -g @shywolf/clogem), not with python -m clogem.cli.\n"
+        )
+        raise SystemExit(2)
+    if getattr(_args, "subcommand", None) == "install":
+        from clogem.services.features import run_install
+
+        raise SystemExit(
+            run_install(
+                _args.feature, remove=bool(_args.remove), assume_yes=bool(_args.yes)
+            )
+        )
+    if getattr(_args, "subcommand", None) == "version":
+        from clogem.services.version_info import version_report
+
+        print("\n".join(version_report()))
+        raise SystemExit(0)
     if getattr(_args, "subcommand", None) == "doctor":
         from clogem.services.doctor import run_doctor_command
 
@@ -444,6 +506,22 @@ async def async_main():
     if _disclosure.should_show(_disclosure_dir):
         console.print(Text(_disclosure.DISCLOSURE_TEXT, style=MUTED), soft_wrap=True)
         _disclosure.mark_shown(_disclosure_dir)
+
+    # One line, at most once a day, and only on a terminal. It comes from a cache, so it never waits for the network.
+    try:
+        from clogem.services.update_check import check as _update_check
+        from clogem.services.version_info import installed_version as _installed_version
+
+        _update_line = _update_check(
+            state_dir=Path(_disclosure_dir),
+            current=_installed_version(),
+            tty=sys.stdout.isatty() and sys.stdin.isatty(),
+            env=os.environ,
+        )
+        if _update_line:
+            console.print(Text(_update_line, style=MUTED), soft_wrap=True)
+    except Exception:  # noqa: BLE001 - a notice must never stop a session from starting
+        logger.debug("update check skipped", exc_info=True)
 
     if settings.god_mode:
         console.print()
