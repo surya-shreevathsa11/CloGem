@@ -99,6 +99,12 @@ class TrustStore:
         if data["workspaces"].pop(_real(root), None) is not None:
             self._save(data)
 
+    def workspaces(self) -> list:
+        return sorted(self._load()["workspaces"])
+
+    def mcp_names(self) -> list:
+        return sorted(self._load()["mcp"])
+
     # -- MCP plugins -----------------------------------------------------
     def is_mcp_trusted(self, name: str, command_hash: str) -> bool:
         entry = self._load()["mcp"].get(name)

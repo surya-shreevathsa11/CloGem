@@ -18,6 +18,7 @@ def _isolated_home(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("CLOGEM_VECTOR_RAG", raising=False)
+    monkeypatch.delenv("CLOGEM_CONFIG_DIR", raising=False)  # use $HOME/.config like a real user
     return home
 
 

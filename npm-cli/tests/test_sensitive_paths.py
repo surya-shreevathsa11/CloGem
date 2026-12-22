@@ -133,3 +133,12 @@ def test_secret_files_are_excluded_from_the_sandbox(rel):
 )
 def test_templates_and_source_are_kept_in_the_sandbox(rel):
     assert not is_sandbox_secret(rel)
+
+
+def test_the_clogem_key_file_is_sensitive():
+    from clogem.context.sensitive_paths import is_sensitive_relpath
+
+    assert is_sensitive_relpath(".config/clogem/env")
+    assert is_sensitive_relpath("/home/u/.config/clogem/env")
+    assert not is_sensitive_relpath("clogem/envelope.py")
+    assert not is_sensitive_relpath("docs/env")

@@ -151,14 +151,27 @@ _WORD = "clogem"
 
 
 def _tty() -> bool:
+    """True when colour and animation are wanted: a real terminal, with NO_COLOR and TERM=dumb respected."""
+    import os
     import sys
 
+    if os.environ.get("NO_COLOR", "") != "" or os.environ.get("TERM", "") == "dumb":
+        return False
     return bool(sys.stdout.isatty())
 
 
+_ANSI = None
+
+
 def _out(text: str) -> None:
+    import re
     import sys
 
+    global _ANSI
+    if not _tty():
+        if _ANSI is None:
+            _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
+        text = _ANSI.sub("", text)
     sys.stdout.write(text)
     sys.stdout.flush()
 
@@ -260,7 +273,6 @@ def _boot_intro() -> None:
 
 def _boot_run_step(label: str, check, min_spin: float = 0.32, *, required: bool = True) -> bool:
     """Braille spinner, then one quiet line. No spinner when stdout is not a TTY."""
-    import sys
     import threading
     import time
 
@@ -289,8 +301,7 @@ def _boot_run_step(label: str, check, min_spin: float = 0.32, *, required: bool 
         time.sleep(0.04)
     stop.set()
     worker.join(timeout=2.0)
-    sys.stdout.write("\r\033[2K" + _step_row(label, ok=ok, required=required) + "\n")
-    sys.stdout.flush()
+    _out("\r\033[2K" + _step_row(label, ok=ok, required=required) + "\n")
     return ok or not required
 
 
@@ -372,8 +383,26 @@ def boot_sequence(required_providers: set[str] | None = None) -> bool:
             logger.debug("Grok SDK readiness check failed", exc_info=True)
             return False
 
-    def _miss(hint: str) -> None:
-        _out(f"    {DIM}{hint}{RESET}\n\n")
+    def _miss(hint: str, name: str = "") -> None:
+        """Say which provider failed, why, and the exact next command."""
+        reason = ""
+        if name:
+            try:
+                from clogem.services.doctor import DoctorContext, check_provider
+
+                st = check_provider(
+                    name,
+                    DoctorContext(environ=dict(os.environ), which=shutil.which, offline=True),
+                )
+                if not st.usable:
+                    reason = f"{name} is not set up: {st.detail}"
+                    hint = st.fix or hint
+            except Exception:  # noqa: BLE001 - the boot message must never fail
+                logger.debug("provider check failed during boot", exc_info=True)
+        if reason:
+            _out(f"    {DIM}{reason}{RESET}\n")
+        _out(f"    {DIM}Fix: {hint}{RESET}\n")
+        _out(f"    {DIM}Then run clogem again. For the full picture: clogem doctor{RESET}\n\n")
 
     _boot_intro()
 
@@ -405,7 +434,7 @@ def boot_sequence(required_providers: set[str] | None = None) -> bool:
     for name in BOOT_MODELS:
         check, hint = checks[name]
         if not _boot_run_step(name, check, required=name in req):
-            _miss(hint)
+            _miss(hint, name)
             return False
 
     _out("\n")
