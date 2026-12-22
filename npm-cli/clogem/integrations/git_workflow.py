@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from typing import List, Optional, Tuple
+from urllib.parse import urlparse
 
 
 _PROTECTED_BRANCHES = frozenset({"main", "master"})
@@ -204,3 +205,79 @@ def create_pull_request(
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout or "gh pr create failed").strip()
     return True, (proc.stdout or "PR created.").strip()
+
+
+_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_REPO_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$")
+_GITHUB_HOSTS = ("github.com", "www.github.com")
+
+
+def parse_github_repo_ref(raw: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """Parse ``owner/repo`` or a github.com URL into ``(owner, repo, clone_url)``.
+
+    Anything that is not exactly a GitHub owner and repository name returns
+    ``(None, None, None)``: other hosts, credentials or ports in the URL, names that start with
+    ``-`` (which git would read as an option), ``.``/``..`` and any character GitHub does not allow.
+    """
+    none = (None, None, None)
+    s = (raw or "").strip()
+    if not s or any(c.isspace() or ord(c) < 32 for c in s):
+        return none
+    if "://" in s or s.startswith(("github.com/", "www.github.com/")):
+        candidate = s if "://" in s else "https://" + s
+        try:
+            p = urlparse(candidate)
+            port = p.port
+        except ValueError:
+            return none
+        if p.scheme not in ("http", "https") or p.hostname not in _GITHUB_HOSTS:
+            return none
+        if p.username or p.password or port or p.query or p.fragment:
+            return none
+        parts = [x for x in p.path.split("/") if x]
+        if len(parts) < 2:
+            return none
+        owner, repo = parts[0], parts[1]
+    else:
+        parts = s.split("/")
+        if len(parts) != 2:
+            return none
+        owner, repo = parts
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    if not _OWNER_RE.match(owner) or not _REPO_RE.match(repo) or repo in (".", ".."):
+        return none
+    return owner, repo, f"https://github.com/{owner}/{repo}.git"
+
+
+def validate_clone_dest(dest: str, cwd: str) -> Tuple[bool, str]:
+    """A clone destination must be a new path inside ``cwd`` that cannot be read as an option."""
+    d = (dest or "").strip()
+    if not d:
+        return False, "Destination is empty."
+    if d.startswith("-"):
+        return False, "Destination must not start with '-'."
+    if d.startswith("~") or os.path.isabs(d):
+        return False, "Destination must be a relative path inside the current folder."
+    root = os.path.realpath(cwd)
+    target = os.path.realpath(os.path.join(root, d))
+    if target == root or not target.startswith(root + os.sep):
+        return False, "Destination must stay inside the current folder."
+    if os.path.lexists(os.path.join(root, d)):
+        return False, f"Target already exists: {d}"
+    return True, ""
+
+
+def clone_argv(clone_url: str, dest: str) -> List[str]:
+    """``git clone`` with options ended before the URL and destination, and ext:: transport off."""
+    return [
+        "git",
+        "-c",
+        "protocol.ext.allow=never",
+        "-c",
+        "protocol.file.allow=never",
+        "clone",
+        "--",
+        clone_url,
+        dest,
+    ]

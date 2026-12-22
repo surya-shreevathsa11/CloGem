@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import shutil
 import subprocess
 import json
@@ -513,8 +514,11 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             )
             return True, False
         target_dir = dest or repo
-        if os.path.lexists(target_dir):
-            console.print(Text(f"Target already exists: {target_dir}", style=LOG_WARN))
+        from clogem.integrations.git_workflow import clone_argv, validate_clone_dest
+
+        dest_ok, dest_why = validate_clone_dest(target_dir, os.getcwd())
+        if not dest_ok:
+            console.print(Text(dest_why, style=LOG_WARN))
             return True, False
         ctx.ensure_run_permissions()
         if not ctx.run_permissions.get("granted"):
@@ -525,7 +529,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             return True, False
         proc = ctx._run_with_ascii_progress(
             "git clone",
-            lambda: ctx._run_proc(["git", "clone", clone_url, target_dir], cwd=os.getcwd()),
+            lambda: ctx._run_proc(clone_argv(clone_url, target_dir), cwd=os.getcwd()),
         )
         if proc.returncode == 0:
             console.print(Text(f"Cloned {owner}/{repo} -> {target_dir}", style=LOG_OK))
@@ -540,14 +544,27 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         return True, False
 
     if task.startswith("/mcp/plugins"):
-        from clogem.integrations.mcp_plugins import list_plugins
+        from clogem.integrations import mcp_plugins
 
-        names = list_plugins()
+        registry = mcp_plugins.load_registry()
         section_rule("MCP plugins")
         console.print()
-        if names:
-            for n in names:
-                console.print(f"- {n}")
+        if registry:
+            for n in sorted(registry):
+                spec = registry[n]
+                state = "trusted" if mcp_plugins.is_trusted(spec) else "NOT trusted"
+                console.print(Text(f"- {n} [{state}]", style=None))
+                console.print(
+                    Text(f"    runs: {spec.cmd} {' '.join(spec.args)}".rstrip(), style=MUTED),
+                    soft_wrap=True,
+                )
+                warn = mcp_plugins.unpinned_warning(spec)
+                if warn:
+                    console.print(Text(f"    warning: {warn}", style=LOG_WARN), soft_wrap=True)
+            if any(not mcp_plugins.is_trusted(sp) for sp in registry.values()):
+                console.print(
+                    Text("Allow a plugin with /mcp/trust <name> after checking what it runs.", style=MUTED)
+                )
         else:
             console.print(Text("No MCP plugins configured.", style=MUTED))
             console.print(
@@ -558,6 +575,35 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
                 )
             )
         console.print()
+        return True, False
+
+    if task == "/mcp/trust" or task.startswith("/mcp/trust "):
+        name = task[len("/mcp/trust") :].strip()
+        if not name:
+            console.print(Text("Usage: /mcp/trust <plugin>", style=MUTED))
+            return True, False
+        from clogem.integrations import mcp_plugins
+
+        spec = mcp_plugins.load_registry().get(name)
+        if spec is None:
+            console.print(Text(f"Unknown plugin: {name}", style=LOG_WARN))
+            return True, False
+        console.print(
+            Text(f"{name} will run: {spec.cmd} {' '.join(spec.args)}".rstrip(), style=MUTED),
+            soft_wrap=True,
+        )
+        warn = mcp_plugins.unpinned_warning(spec)
+        if warn:
+            console.print(Text(f"warning: {warn}", style=LOG_WARN), soft_wrap=True)
+        if not sys.stdin.isatty():
+            console.print(Text("Trusting a plugin needs a terminal to confirm.", style=LOG_WARN))
+            return True, False
+        ans = console.input(Text(f"Trust '{name}' to run on this machine? [y/N]: ")).strip().lower()
+        if ans in ("y", "yes"):
+            mcp_plugins.trust_plugin(spec)
+            console.print(Text(f"Trusted {name}.", style=MUTED))
+        else:
+            console.print(Text("Not trusted.", style=MUTED))
         return True, False
 
     if task.startswith("/mcp/tools"):

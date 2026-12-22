@@ -137,7 +137,8 @@ Require at least one MCP plugin to be configured via `CLOGEM_MCP_PLUGINS_JSON` (
 | Command | What it does | How to enable |
 |---------|-------------|---------------|
 | `/mcp/call <plugin> <tool> [json-args]` | Invoke a specific tool on a named MCP plugin | `CLOGEM_MCP_PLUGINS_JSON` must be set with plugin config |
-| `/mcp/plugins` | List all configured MCP plugins and their status | `CLOGEM_MCP_PLUGINS_JSON` must be set |
+| `/mcp/plugins` | List configured MCP plugins with their command, trust state and a warning for unpinned `npx` packages | `CLOGEM_MCP_PLUGINS_JSON` must be set |
+| `/mcp/trust <plugin>` | Show what the plugin runs and trust it after confirming in a terminal; changing the command revokes trust | Required before a plugin is started |
 | `/mcp/tools <plugin>` | List available tools on a named MCP plugin | `CLOGEM_MCP_PLUGINS_JSON` must be set |
 
 ---

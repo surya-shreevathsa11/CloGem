@@ -4,7 +4,9 @@ import os
 import shutil
 import subprocess
 from dataclasses import dataclass, field
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Iterable, List, Optional, Sequence, Set, Tuple
+
+from clogem.context.sensitive_paths import is_sandbox_secret
 
 
 @dataclass
@@ -81,6 +83,9 @@ def copy_files_into_folder(
             continue
         rel_norm = rel.replace("\\", "/").lstrip("/")
         if any(rel_norm.startswith(prefix) for prefix in extra_ignore_prefixes):
+            continue
+        if is_sandbox_secret(rel_norm):
+            # Code under test must not be able to read the project's secrets.
             continue
 
         src = os.path.join(repo_root, rel_norm)
@@ -182,3 +187,20 @@ def _pyproject_has_tool(repo_root: str, tool: str) -> bool:
         return False
     return f"[tool.{tool}" in text or f'[tool."{tool}"' in text
 
+
+def make_copytree_ignore(src_root: str, ignore_dir_names: Set[str]) -> Callable[[str, List[str]], Set[str]]:
+    """An ``ignore`` callback for ``shutil.copytree`` that skips named folders and secret files."""
+    root = os.path.abspath(src_root)
+
+    def _ignore(dirpath: str, names: List[str]) -> Set[str]:
+        skipped: Set[str] = set()
+        for name in names:
+            if name in ignore_dir_names:
+                skipped.add(name)
+                continue
+            rel = os.path.relpath(os.path.join(dirpath, name), root).replace(os.sep, "/")
+            if is_sandbox_secret(rel):
+                skipped.add(name)
+        return skipped
+
+    return _ignore

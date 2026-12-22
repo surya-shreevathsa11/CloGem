@@ -360,6 +360,7 @@ async def async_main():
         console.print(Text(_problem, style=LOG_WARN))
 
     from clogem.safety.workspace import resolve_workspace as _resolve_workspace
+    from clogem.safety.child_env import local_command_env, provider_env
 
     try:
         workspace = _resolve_workspace(
@@ -793,33 +794,9 @@ async def async_main():
         return time.strftime("%H:%M:%S", time.localtime())
 
     def _parse_github_repo_ref(raw: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-        """
-        Parse GitHub ref (URL or owner/repo) -> (owner, repo, clone_url).
-        """
-        s = (raw or "").strip()
-        if not s:
-            return None, None, None
-        if "github.com/" in s:
-            try:
-                p = urllib.parse.urlparse(s)
-                parts = [x for x in p.path.strip("/").split("/") if x]
-                if len(parts) < 2:
-                    return None, None, None
-                owner, repo = parts[0], parts[1]
-                if repo.endswith(".git"):
-                    repo = repo[:-4]
-                if owner and repo:
-                    return owner, repo, f"https://github.com/{owner}/{repo}.git"
-                return None, None, None
-            except Exception:
-                return None, None, None
-        if "/" in s and " " not in s:
-            owner, repo = s.split("/", 1)
-            if repo.endswith(".git"):
-                repo = repo[:-4]
-            if owner and repo:
-                return owner, repo, f"https://github.com/{owner}/{repo}.git"
-        return None, None, None
+        from clogem.integrations.git_workflow import parse_github_repo_ref
+
+        return parse_github_repo_ref(raw)
 
     def _github_repo_info(owner: str, repo: str) -> str:
         url = f"https://api.github.com/repos/{owner}/{repo}"
@@ -1191,7 +1168,11 @@ async def async_main():
         return text, "", 0
 
     async def run_cmd(
-        cmd: List[str], status_msg: Optional[str] = None
+        cmd: List[str],
+        status_msg: Optional[str] = None,
+        *,
+        provider: Optional[str] = None,
+        input_text: Optional[str] = None,
     ) -> Tuple[str, str, int]:
         to = _subprocess_timeout_sec()
         exe_name = os.path.basename(cmd[0]).lower() if cmd else ""
@@ -1210,10 +1191,13 @@ async def async_main():
                     kw["timeout"] = max(to, 180)
                 else:
                     kw["timeout"] = to
-            if is_gemini_cli:
-                env = os.environ.copy()
+            # A provider CLI gets only its own credentials; anything else gets none.
+            env = provider_env(provider) if provider else local_command_env()
+            if is_gemini_cli and _workspace_trust_cache["value"]:
                 env.setdefault("GEMINI_CLI_TRUST_WORKSPACE", "true")
-                kw["env"] = env
+            kw["env"] = env
+            if input_text is not None:
+                kw["input"] = input_text
             try:
                 return await asyncio.to_thread(subprocess.run, cmd, **kw)
             except subprocess.TimeoutExpired:
@@ -1338,8 +1322,10 @@ async def async_main():
         console.print()
         console.print(
             Text(
-                "Local tools (/run, /test, /lint, /github/clone) and build-time artifact auto-run "
-                "may execute commands on your machine. Allow that for this clogem session?",
+                "Local tools (/run, /test, /lint, /github/clone) and generated-code runs execute "
+                "commands on your machine with your own permissions and network access. They get "
+                "a copy of your environment without API keys and tokens, but there is no container "
+                "isolation unless you use --validation-docker. Allow local commands for this session?",
                 style=MUTED,
             )
         )
@@ -1612,10 +1598,14 @@ async def async_main():
 
         ignore_patterns = list(ignore_dirs)
 
-        def _ignore(_dirpath: str, names: list[str]) -> set[str]:
-            return {n for n in names if n in ignore_patterns}
+        from clogem.safety.validation import make_copytree_ignore
 
-        shutil.copytree(src, sandbox_root, ignore=_ignore, dirs_exist_ok=False)
+        shutil.copytree(
+            src,
+            sandbox_root,
+            ignore=make_copytree_ignore(src, set(ignore_patterns)),
+            dirs_exist_ok=False,
+        )
         return sandbox_root, src
 
     def _normalize_sandbox_paths(text: str, sandbox_root: str) -> str:
@@ -1632,27 +1622,30 @@ async def async_main():
                 capture_output=True,
                 text=True,
                 timeout=10,
+                env=local_command_env(),
             )
             return proc.returncode == 0
         except Exception:
             return False
 
     def _docker_run_tokens(
-        image: str, tokens: List[str], *, sandbox_root: str
+        image: str, tokens: List[str], *, sandbox_root: str, phase: str = "run"
     ) -> Tuple[int, str, str]:
+        from clogem.safety.docker_validation import docker_run_argv
+
         to = _subprocess_timeout_sec()
-        cmd = [
-            "docker",
-            "run",
-            "--rm",
-            "-v",
-            f"{os.path.abspath(sandbox_root)}:/repo",
-            "-w",
-            "/repo",
-            image,
-        ] + tokens
+        uid_gid = f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else None
+        cmd = docker_run_argv(
+            image=image,
+            tokens=tokens,
+            sandbox_root=sandbox_root,
+            phase=phase,
+            uid_gid=uid_gid,
+            network=os.environ.get("CLOGEM_VALIDATION_NETWORK", "").strip().lower()
+            in ("1", "true", "yes", "on"),
+        )
         try:
-            kw = {"capture_output": True, "text": True}
+            kw = {"capture_output": True, "text": True, "env": local_command_env()}
             if to is not None:
                 kw["timeout"] = to
             proc = subprocess.run(cmd, **kw)
@@ -1721,7 +1714,7 @@ async def async_main():
 
         for tokens in plan.commands:
             rc, out, err = _docker_run_tokens(
-                image, tokens, sandbox_root=sandbox_root
+                image, tokens, sandbox_root=sandbox_root, phase="install"
             )
             if rc != 0:
                 return (
@@ -1867,11 +1860,68 @@ async def async_main():
             except Exception:
                 pass
 
-    def _codex_argv(prompt: str) -> List[str]:
-        """codex exec with flags that avoid failing outside a git repo / trusted tree."""
+    # Linux rejects a single argument above 128 KiB; stay well under it for CLIs that only take argv.
+    _ARGV_PROMPT_LIMIT = 100_000
+
+    _workspace_trust_cache: dict = {"value": None}
+
+    def _workspace_trusted() -> bool:
+        """May the provider CLIs be told to trust this folder? Decided once per session."""
+        if _workspace_trust_cache["value"] is not None:
+            return bool(_workspace_trust_cache["value"])
+        from clogem.state.trust import TrustStore, workspace_trust_decision
+
+        def _ask(root: str) -> bool:
+            console.print()
+            console.print(
+                Text(
+                    f"Codex and Gemini will work in {root}. They can read and change files there, and a "
+                    "project can ship settings that make them run commands. Only trust folders whose "
+                    "contents you trust.",
+                    style=MUTED,
+                )
+            )
+            try:
+                ans = console.input(Text("Trust this folder? [y/N]: ", style=TITLE)).strip().lower()
+            except EOFError:
+                ans = ""
+            return ans in ("y", "yes")
+
+        try:
+            trusted = workspace_trust_decision(
+                store=TrustStore(os.path.join(str(_state_dir()), "trust.json")),
+                root=workspace.root,
+                kind=workspace.kind,
+                env=os.environ,
+                god_mode=bool(settings.god_mode),
+                assume_yes=bool(session.run_auto_yes),
+                interactive=sys.stdin.isatty(),
+                ask=_ask,
+            )
+        except OSError:
+            logger.debug("Could not read or save the workspace trust decision", exc_info=True)
+            trusted = False
+        _workspace_trust_cache["value"] = trusted
+        return trusted
+
+    _TRUST_HINT = (
+        "\nThis folder is not trusted, so Clogem did not tell the provider CLI to trust it. Run Clogem "
+        "in a terminal once and answer yes, or set CLOGEM_TRUST_WORKSPACE=1."
+    )
+
+    def _codex_argv(prompt: str) -> Tuple[List[str], str]:
+        """codex exec with flags that avoid failing outside a git repo / trusted tree.
+
+        Returns (argv, stdin_text): the prompt is read from stdin (`-`), so it never
+        appears in the process list and is not limited by the command-line size.
+        """
         base = _shlex_split_cmd(os.environ.get("CLOGEM_CODEX_CMD", "").strip()) or ["codex"]
-        argv = base + ["exec", "--skip-git-repo-check"]
-        if auto_permissions.get("granted"):
+        argv = base + ["exec"]
+        # Outside a git repository Codex refuses to run unless told to skip its check; only do
+        # that for a folder the user trusts, and never in a restricted folder.
+        if workspace.kind == "plain" and _workspace_trusted():
+            argv.append("--skip-git-repo-check")
+        if auto_permissions.get("granted") and not workspace_restricted:
             argv.extend(codex_permission_args(True))
         wd = os.environ.get("CLOGEM_CODEX_WORKDIR", "").strip()
         if wd:
@@ -1879,21 +1929,23 @@ async def async_main():
         cm = models.get("codex")
         if cm:
             argv.extend(["-m", cm])
-        argv.append(prompt)
-        return argv
+        argv.append("-")
+        return argv, prompt
 
-    def _gemini_argv(prompt: str) -> List[str]:
+    def _gemini_argv(prompt: str) -> Tuple[List[str], str]:
         base = _shlex_split_cmd(os.environ.get("CLOGEM_GEMINI_CMD", "").strip()) or ["gemini"]
         argv = list(base)
-        if "--skip-trust" not in argv:
+        if _workspace_trusted() and "--skip-trust" not in argv:
             argv.append("--skip-trust")
-        if auto_permissions.get("granted"):
+        if auto_permissions.get("granted") and not workspace_restricted:
             argv.append("--yolo")
         gm = models.get("gemini")
         if gm:
             argv.extend(["-m", gm])
-        argv.extend(["-p", prompt])
-        return argv
+        # Gemini appends the -p text to what arrives on stdin, so the real prompt
+        # goes through stdin and -p only selects headless mode.
+        argv.extend(["-p", "Follow the instructions provided on standard input."])
+        return argv, prompt
 
     def _grok_argv(prompt: str) -> List[str]:
         """Headless Grok CLI. Do not pass Codex/Gemini permission flags."""
@@ -1907,7 +1959,7 @@ async def async_main():
 
     def _run_proc(args: List[str], cwd: Optional[str] = None):
         """subprocess.run with same optional timeout as Codex/Gemini."""
-        kw = {"capture_output": True, "text": True}
+        kw = {"capture_output": True, "text": True, "env": local_command_env()}
         if cwd is not None:
             kw["cwd"] = cwd
         to = _subprocess_timeout_sec()
@@ -1978,9 +2030,14 @@ async def async_main():
                 if backend == "sdk":
                     return "", str(e), 1
 
-        stdout, stderr, rc = await run_cmd(_codex_argv(prompt), status_msg)
+        _argv, _stdin = _codex_argv(prompt)
+        stdout, stderr, rc = await run_cmd(
+            _argv, status_msg, provider="codex", input_text=_stdin
+        )
         combined = (stdout or "") + "\n" + (stderr or "")
         _record_tokens("codex", combined)
+        if rc != 0 and "trusted directory" in combined.lower():
+            stderr = (stderr or "") + _TRUST_HINT
         return stdout or "", stderr or "", rc
 
     async def run_gemini(
@@ -2040,7 +2097,10 @@ async def async_main():
                 if backend == "sdk":
                     return "", str(e), 1
 
-        stdout, stderr, rc = await run_cmd(_gemini_argv(prompt), status_msg)
+        _argv, _stdin = _gemini_argv(prompt)
+        stdout, stderr, rc = await run_cmd(
+            _argv, status_msg, provider="gemini", input_text=_stdin
+        )
         combined = (stdout or "") + "\n" + (stderr or "")
         _record_tokens("gemini", combined)
         return (stdout or "").strip(), stderr or "", rc
@@ -2071,8 +2131,9 @@ async def async_main():
 
         # auto prefers the CLI when `grok` is installed (browser login / free CLI quota).
         # SDK is the paid XAI_API_KEY path, used when the CLI is missing or backend=sdk.
+        _too_big_for_argv = len(prompt.encode("utf-8", errors="replace")) > _ARGV_PROMPT_LIMIT
         should_try_sdk = backend == "sdk" or (
-            backend == "auto" and not grok_cli_available
+            backend == "auto" and (not grok_cli_available or _too_big_for_argv)
         )
 
         if should_try_sdk:
@@ -2101,7 +2162,15 @@ async def async_main():
                 if backend == "sdk":
                     return "", str(e), 1
 
-        stdout, stderr, rc = await run_cmd(_grok_argv(prompt), status_msg)
+        if len(prompt.encode("utf-8", errors="replace")) > _ARGV_PROMPT_LIMIT:
+            return (
+                "",
+                f"The prompt is too large ({len(prompt) // 1024} KB) for the Grok CLI, which only "
+                "accepts it on the command line. Set XAI_API_KEY to use the xAI API, or reduce "
+                "the @ attachments.",
+                1,
+            )
+        stdout, stderr, rc = await run_cmd(_grok_argv(prompt), status_msg, provider="grok")
         combined = (stdout or "") + "\n" + (stderr or "")
         _record_tokens("grok", combined)
         return (stdout or "").strip(), stderr or "", rc
@@ -2486,7 +2555,7 @@ Return project edits as:
             "- `/test`, `/lint`, `/run <cmd>`: local checks. Permission gate: "
             f"{allow_local_hint}.\n"
             "- `/github/info <url|owner/repo>` and `/github/clone <url|owner/repo> [dest]`.\n"
-            "- `/mcp/plugins`, `/mcp/tools <plugin>`, `/mcp/call <plugin> <tool> [json]`.\n"
+            "- `/mcp/plugins`, `/mcp/trust <plugin>`, `/mcp/tools <plugin>`, `/mcp/call <plugin> <tool> [json]`.\n"
             "- `/rag/search <query>`: semantic repo search when the vector index is available.\n"
             "- `/exit`: leave the session.\n"
             "You remember corrections in this project's memory and follow them on later turns.\n"
@@ -2519,6 +2588,7 @@ Return project edits as:
         ("/github/info", "Inspect public GitHub repository details"),
         ("/github/clone", "Clone a GitHub repo into current directory"),
         ("/mcp/plugins", "List configured MCP plugins"),
+        ("/mcp/trust", "Trust an MCP plugin after checking its command"),
         ("/mcp/tools", "List tools from an MCP plugin"),
         ("/mcp/call", "Call a tool on an MCP plugin"),
         ("/rag/search", "Semantic search across full repo index"),
@@ -3111,6 +3181,34 @@ Return project edits as:
             if p.lower().endswith(".html") or p.lower().endswith(".htm")
         ]
 
+        # Model-written code only runs with explicit consent: an interactive yes for this
+        # exact command, or --yes / god mode / CLOGEM_ALLOW_AUTORUN=1 for unattended runs.
+        _autorun_skipped_note = {"shown": False}
+
+        def _autorun_ok(label: str) -> bool:
+            if (
+                settings.god_mode
+                or session.run_auto_yes
+                or os.environ.get("CLOGEM_ALLOW_AUTORUN", "").strip().lower()
+                in ("1", "true", "yes", "on")
+            ):
+                return True
+            if sys.stdin.isatty():
+                ans = console.input(
+                    Text(f"Run generated code: {label}? [y/N]: ", style=TITLE)
+                ).strip().lower()
+                return ans in ("y", "yes")
+            if not _autorun_skipped_note["shown"]:
+                _autorun_skipped_note["shown"] = True
+                console.print(
+                    Text(
+                        "[clogem] Not running generated code: there is no terminal to confirm it. "
+                        "Run it yourself, or pass --yes or --god-mode, or set CLOGEM_ALLOW_AUTORUN=1.",
+                        style=LOG_WARN,
+                    )
+                )
+            return False
+
         # Python before Node before browser (server / CLI before preview).
         if py_paths:
             target = _pick_entry(
@@ -3119,6 +3217,9 @@ Return project edits as:
             )
             abs_p = os.path.abspath(target)
             work = os.path.dirname(abs_p) or os.getcwd()
+            if not _autorun_ok(f"python {os.path.relpath(abs_p, _repo_root())}"):
+                py_paths = []
+        if py_paths:
             proc = _run_with_ascii_progress(
                 "run python script",
                 lambda: _run_proc([sys.executable, abs_p], cwd=work),
@@ -3137,23 +3238,25 @@ Return project edits as:
                 )
                 abs_p = os.path.abspath(target)
                 work = os.path.dirname(abs_p) or os.getcwd()
-                proc = _run_with_ascii_progress(
-                    "run node script",
-                    lambda: _run_proc([node, abs_p], cwd=work),
-                )
-                if proc.stdout and proc.stdout.strip():
-                    console.print(Text(proc.stdout.rstrip(), style=DIM))
-                if proc.returncode != 0 and proc.stderr and proc.stderr.strip():
-                    console.print(Text(proc.stderr.rstrip(), style=MUTED))
+                if _autorun_ok(f"node {os.path.relpath(abs_p, _repo_root())}"):
+                    proc = _run_with_ascii_progress(
+                        "run node script",
+                        lambda: _run_proc([node, abs_p], cwd=work),
+                    )
+                    if proc.stdout and proc.stdout.strip():
+                        console.print(Text(proc.stdout.rstrip(), style=DIM))
+                    if proc.returncode != 0 and proc.stderr and proc.stderr.strip():
+                        console.print(Text(proc.stderr.rstrip(), style=MUTED))
 
         if html_paths:
             target = _pick_entry(html_paths, ["index.html", "main.html"])
             abs_p = os.path.abspath(target)
             uri = Path(abs_p).as_uri()
-            _run_with_ascii_progress(
-                "open browser",
-                lambda: webbrowser.open(uri),
-            )
+            if _autorun_ok(f"open {os.path.relpath(abs_p, _repo_root())} in your browser"):
+                _run_with_ascii_progress(
+                    "open browser",
+                    lambda: webbrowser.open(uri),
+                )
 
     def get_diff(old, new):
         return artifact_helpers.get_diff(old, new)
@@ -3952,7 +4055,8 @@ Return project edits as:
                         + "\n"
                     )
                 # Inject MCP context and fresh plan block into build prompt
-                _mcp_ctx_block = _gather_mcp_context(task_clean or "", settings)
+                # Only references the user typed themselves: never ones that arrived via CI logs or @files.
+                _mcp_ctx_block = _gather_mcp_context(task or "", settings)
                 _plan_ctx_block = _read_plan_block(_repo_root(), settings.plan_ttl_hours)
                 with _stage("draft", provider=role_provider_map.get("coder", "codex")):
                     raw, draft_err, draft_rc = await run_role(
@@ -4288,14 +4392,22 @@ Return ONLY code.
 
                     diff_text = Text("[clogem] Streaming diff (v1 vs v2) ...", style=LOG_TRACE)
 
-                    args = _codex_argv(codex_improve_prompt)
+                    args, _stdin_text = _codex_argv(codex_improve_prompt)
                     proc = subprocess.Popen(
                         args,
+                        stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE,
                         text=True,
                         bufsize=1,
+                        env=provider_env("codex"),
                     )
+                    try:
+                        if proc.stdin is not None:
+                            proc.stdin.write(_stdin_text)
+                            proc.stdin.close()
+                    except OSError:
+                        logger.debug("Could not write the prompt to codex stdin", exc_info=True)
                     stdout_buf: List[str] = []
                     stderr_buf: List[str] = []
 

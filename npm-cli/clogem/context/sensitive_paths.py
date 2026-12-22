@@ -88,3 +88,18 @@ def is_safe_source_file(path: str, repo_root: str) -> bool:
     except (OSError, ValueError):
         return False
     return is_within_repo(path, repo_root)
+
+
+_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults")
+
+
+def is_sandbox_secret(rel: str) -> bool:
+    """True for files that must not be copied into the validation sandbox.
+
+    Same rules as ``is_sensitive_relpath`` except for template files such as
+    ``.env.example``, which hold no secrets and which tests sometimes read.
+    """
+    name = rel.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if name.endswith(_TEMPLATE_SUFFIXES):
+        return False
+    return is_sensitive_relpath(rel)
