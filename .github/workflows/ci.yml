@@ -16,7 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Native Windows is not supported (see issue #50). Windows users run
+        # Clogem in WSL, which is Linux, so the Ubuntu jobs cover it.
+        os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12"]
 
     steps:
