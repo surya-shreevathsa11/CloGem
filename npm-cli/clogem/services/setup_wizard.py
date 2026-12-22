@@ -9,6 +9,7 @@ parameter and defaults to the real ``os.environ`` (never to an empty one).
 from __future__ import annotations
 
 import getpass
+import json
 import os
 import re
 import shlex
@@ -67,12 +68,45 @@ Runner = Callable[[Sequence[str]], CmdResult]
 
 
 # ------------------------------------------------------------------ host tools
+_TABLE_CACHE: Dict[str, object] = {}
+
+
+def host_table() -> Dict[str, object]:
+    """The shared table of package names per package manager (also read by the npm launcher)."""
+    if not _TABLE_CACHE:
+        path = Path(__file__).resolve().parents[1] / "data" / "host_tools.json"
+        _TABLE_CACHE.update(json.loads(path.read_text(encoding="utf-8")))
+    return _TABLE_CACHE
+
+
 def missing_companions(which: Which) -> list[str]:
     return [name for name, _cmd in COMPANIONS if not which(name)]
 
 
 def missing_host_tools(which: Which) -> list[str]:
     return [name for name in HOST_TOOLS if not which(name)]
+
+
+def _tool_keys(missing: Sequence[str]) -> list[str]:
+    keys: list[str] = []
+    for name in ("git", "curl"):
+        if name in missing:
+            keys.append(name)
+    if "node" in missing or "npm" in missing:
+        keys.append("node")
+    return keys
+
+
+def _find_manager(platform: str, which: Which) -> Optional[str]:
+    table = host_table()
+    order = table["order"].get("darwin" if platform == "darwin" else "linux", [])  # type: ignore[union-attr]
+    for name in order:
+        if name == "brew":
+            if brew_executable(which):
+                return name
+        elif which(name):
+            return name
+    return None
 
 
 def brew_executable(which: Which) -> Optional[str]:
@@ -82,63 +116,82 @@ def brew_executable(which: Which) -> Optional[str]:
     return which("brew")
 
 
-def linux_host_packages(missing: Sequence[str]) -> list[str]:
-    packages: list[str] = []
-    if "git" in missing:
-        packages.append("git")
-    if "curl" in missing:
-        packages.extend(["curl", "ca-certificates"])
-    if "node" in missing or "npm" in missing:
-        packages.extend(["nodejs", "npm"])
-    return packages
+def _effective_uid() -> int:
+    return os.geteuid() if hasattr(os, "geteuid") else 1000
 
 
-def host_install_command(platform: str, missing: Sequence[str], which: Which) -> Optional[tuple[str, ...]]:
-    """OS package install for git, curl, and Node. None when nothing is missing or no manager exists."""
-    if not missing:
+def linux_host_packages(missing: Sequence[str], manager: str = "apt-get") -> list[str]:
+    mgr = host_table()["managers"][manager]  # type: ignore[index]
+    pkgs: list[str] = []
+    for key in _tool_keys(missing):
+        pkgs.extend(mgr["packages"][key])
+    return pkgs
+
+
+def host_install_command(
+    platform: str, missing: Sequence[str], which: Which, uid: Optional[int] = None
+) -> Optional[tuple[str, ...]]:
+    """OS package install for git, curl and Node, from the shared table.
+
+    None when nothing is missing, no known package manager exists, or ``sudo`` is needed and not
+    available. Root never gets ``sudo`` in front of the command.
+    """
+    if not missing or platform.startswith("win"):
         return None
-    if platform == "darwin":
-        brew = brew_executable(which)
-        if not brew:
+    manager = _find_manager(platform, which)
+    if manager is None:
+        return None
+    mgr = host_table()["managers"][manager]  # type: ignore[index]
+    pkgs = linux_host_packages(missing, manager)
+    if not pkgs:
+        return None
+    command = list(mgr["command"])
+    if manager == "brew":
+        command[0] = brew_executable(which) or "brew"
+    elif mgr["sudo"] and (uid if uid is not None else _effective_uid()) != 0:
+        if not which("sudo"):
             return None
-        packages: list[str] = []
-        if "git" in missing:
-            packages.append("git")
-        if "curl" in missing:
-            packages.append("curl")
-        if "node" in missing or "npm" in missing:
-            packages.append("node")
-        if not packages:
-            return None
-        return (brew, "install", *packages)
+        command.insert(0, "sudo")
+    return (*command, *pkgs)
+
+
+def host_install_hint(
+    platform: str, missing: Sequence[str], which: Optional[Which] = None, uid: Optional[int] = None
+) -> str:
     if platform.startswith("win"):
-        return None
-    packages = linux_host_packages(missing)
-    if not packages:
-        return None
-    if which("apt-get"):
-        return ("sudo", "apt-get", "install", "-y", *packages)
-    if which("dnf"):
-        return ("sudo", "dnf", "install", "-y", *packages)
-    if which("pacman"):
-        return ("sudo", "pacman", "-S", "--noconfirm", *packages)
-    return None
-
-
-def host_install_hint(platform: str, missing: Sequence[str]) -> str:
+        return "Clogem runs on Linux, macOS and WSL. On Windows, install WSL (wsl --install) and run clogem inside it."
     if platform == "darwin":
-        names: list[str] = []
-        if "git" in missing:
-            names.append("git")
-        if "curl" in missing:
-            names.append("curl")
-        if "node" in missing or "npm" in missing:
-            names.append("node")
+        names = [{"node": "node"}.get(k, k) for k in _tool_keys(missing)]
         return "On a Mac, install them with Homebrew: brew install " + " ".join(names)
-    if platform.startswith("win"):
-        return "Install Git, curl, and Node.js 20 or newer, then run clogem setup again."
-    packages = " ".join(linux_host_packages(missing))
-    return f"Install them with the system package manager, for example: sudo apt-get install -y {packages}"
+    which_fn = which or shutil.which
+    manager = _find_manager(platform, which_fn) or "apt-get"
+    pkgs = " ".join(linux_host_packages(missing, manager))
+    base = " ".join(host_table()["managers"][manager]["command"])  # type: ignore[index]
+    is_root = (uid if uid is not None else _effective_uid()) == 0
+    if manager != "brew" and not is_root and not which_fn("sudo"):
+        return f"sudo is not installed. Run this as root (or install sudo first):\n  {base} {pkgs}"
+    prefix = "" if is_root else "sudo "
+    return f"Install them with the system package manager, for example:\n  {prefix}{base} {pkgs}"
+
+
+def node_too_old(version_text: str) -> bool:
+    m = re.match(r"^v?(\d+)\.", (version_text or "").strip())
+    return bool(m) and int(m.group(1)) < int(host_table()["min_node"])  # type: ignore[arg-type]
+
+
+def node_guidance(version_text: str) -> str:
+    return (
+        f"Node {version_text.strip()} is older than Node {host_table()['min_node']}, which the Gemini CLI needs. "
+        + str(host_table()["node_guidance"])
+    )
+
+
+def _default_node_version() -> str:
+    try:
+        out = subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return (out.stdout or "").strip()
 
 
 # ------------------------------------------------------------------ shell files (opt-in and legacy)
@@ -153,28 +206,15 @@ def shell_rc_path(home: Path, environ: Optional[Mapping[str, str]] = None) -> Pa
         if sys.platform == "darwin" and not (home / ".bashrc").is_file():
             return home / ".bash_profile"
         return home / ".bashrc"
-    if sys.platform.startswith("win"):
-        user_home = Path(env.get("USERPROFILE", str(home)))
-        return user_home / "Documents" / "PowerShell" / "Microsoft.PowerShell_profile.ps1"
     if (home / ".zshrc").is_file():
         return home / ".zshrc"
     return home / ".bashrc"
 
 
-def _powershell_quote(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
-def _is_powershell_profile(path: Path) -> bool:
-    return path.suffix.lower() == ".ps1"
-
-
-def render_shell_block(values: Mapping[str, str], *, powershell: bool = False, fish: bool = False) -> str:
+def render_shell_block(values: Mapping[str, str], *, fish: bool = False) -> str:
     lines = [BEGIN]
     for key, value in values.items():
-        if powershell:
-            lines.append(f"$Env:{key} = {_powershell_quote(value)}")
-        elif fish:
+        if fish:
             lines.append(f"set -gx {key} {shlex.quote(value)}")
         else:
             lines.append(f"export {key}={shlex.quote(value)}")
@@ -193,9 +233,9 @@ def saved_shell_values(rc_path: Path) -> dict[str, str]:
 
 
 def upsert_shell_block(existing: str, block: str) -> str:
-    if BEGIN in existing and END in existing:
-        pre, rest = existing.split(BEGIN, 1)
-        _old, post = rest.split(END, 1)
+    parts = legacy_env._split_block(existing)
+    if parts is not None:
+        pre, _old, post = parts
         if post.startswith("\n"):
             post = post[1:]
         return pre + block + post
@@ -361,6 +401,7 @@ def run_setup(
     platform: Optional[str] = None,
     npm_prefix_probe: Optional[Callable[[], Optional[Path]]] = None,
     doctor_ctx: Optional[Callable[[Mapping[str, str]], DoctorContext]] = None,
+    node_version_fn: Optional[Callable[[], str]] = None,
 ) -> int:
     """Install missing CLIs, save keys, then check every provider. Returns a process exit code.
 
@@ -377,6 +418,7 @@ def run_setup(
             ask=input_fn or input, secret=secret_fn or getpass.getpass, speak=speak,
             tty=sys_is_tty() if is_tty is None else is_tty, platform=platform or sys.platform,
             prefix_probe=npm_prefix_probe or _default_prefix_probe, doctor_ctx=doctor_ctx,
+            node_version_fn=node_version_fn or _default_node_version,
         )
     except (KeyboardInterrupt, EOFError):
         speak("")
@@ -386,7 +428,7 @@ def run_setup(
 
 def _run_setup(
     *, assume_yes, key_file, shell_rc, home, environ, which, runner, interactive_runner, ask, secret,
-    speak, tty, platform, prefix_probe, doctor_ctx,
+    speak, tty, platform, prefix_probe, doctor_ctx, node_version_fn,
 ) -> int:
     interactive = tty and not assume_yes
     kf = keystore.key_file_path(environ, home)
@@ -408,6 +450,11 @@ def _run_setup(
         else:
             speak(f"Missing {label}.")
             speak(host_install_hint(platform, missing_host))
+
+    node_text = node_version_fn()
+    if node_too_old(node_text):
+        speak("")
+        speak(node_guidance(node_text))
 
     # ---- which kind of setup
     full = assume_yes
@@ -521,7 +568,7 @@ def _run_setup(
     # ---- opt-in: also export the keys from the shell
     if shell_rc and saved:
         rc = shell_rc_path(home, environ)
-        block = render_shell_block(dict(saved), powershell=_is_powershell_profile(rc), fish=rc.suffix == ".fish")
+        block = render_shell_block(dict(saved), fish=rc.suffix == ".fish")
         existing = rc.read_text(encoding="utf-8") if rc.is_file() else ""
         rc.parent.mkdir(parents=True, exist_ok=True)
         new_file = not rc.exists()

@@ -97,3 +97,58 @@ jobs:
 
       - name: Twine metadata check
         run: python -m twine check dist/*
+
+  install:
+    name: Pinned install (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the way the launcher does (non-editable, with constraints)
+        run: |
+          python -m venv /tmp/clogem-venv
+          /tmp/clogem-venv/bin/pip install -q -c constraints.txt .
+
+      - name: Installed package starts and carries its data files
+        working-directory: /tmp
+        run: |
+          /tmp/clogem-venv/bin/clogem --version
+          /tmp/clogem-venv/bin/python - <<'PY'
+          import os, clogem
+          base = os.path.dirname(clogem.__file__)
+          assert "site-packages" in base, base
+          for rel in ("ai/CODEX.md", "ai/GEMINI.md", "ai/FRONTEND.md", "data/host_tools.json"):
+              assert os.path.isfile(os.path.join(base, rel)), rel
+          print("installed package ok:", base)
+          PY
+
+  launcher:
+    name: Launcher tests (node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["20", "22"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run launcher tests
+        run: node --test tests/test_npm_python_host.js tests/test_npm_launcher.js

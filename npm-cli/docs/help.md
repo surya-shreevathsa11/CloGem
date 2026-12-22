@@ -1,6 +1,6 @@
 # Clogem Command Help
 
-`clogem setup` (run outside a session) installs the provider CLIs, saves your keys in a private file and checks that each provider works. `clogem key gemini` adds or replaces one API key later (`claude`, `grok`, and `openai` work the same way). `clogem doctor` says what is wrong and how to fix it. `clogem update` refreshes an npm install.
+`clogem setup` (run outside a session) installs the provider CLIs, saves your keys in a private file and checks that each provider works. `clogem key gemini` adds or replaces one API key later (`claude`, `grok`, and `openai` work the same way). `clogem doctor` says what is wrong and how to fix it. `clogem update` updates to the newest version, or says `Already on x.y.z.`. `clogem --version`, `--help` and `doctor` work even before the first start installs the app.
 
 This file is a complete reference for slash commands available inside an active `clogem` session.
 

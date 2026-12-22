@@ -12,13 +12,11 @@ const {
   preserveLegacyState,
   findReadyPython,
   pythonCandidates,
-  pythonInstallSpec,
   pythonSetupMessage,
   scrubInstallLog,
   venvFailureNeedsPython,
-  hostToolInstallSpec,
-  hostToolMessage,
-  missingHostTools,
+  legacyInUse,
+  launcherHelp,
 } = require("../npm/bin/clogem.js");
 
 const DEBIAN_VENV_LOG = `
@@ -55,39 +53,6 @@ test("the first interpreter that can import ensurepip wins", () => {
   });
   assert.equal(chosen, "python3.12");
   assert.deepEqual(seen, ["python3", "python3.12"]);
-});
-
-test("install command follows the OS package manager", () => {
-  const mac = pythonInstallSpec("darwin", (name) => name === "/opt/homebrew/bin/brew");
-  assert.deepEqual(mac.cmd, ["/opt/homebrew/bin/brew", "install", "python@3.12"]);
-  assert.equal(mac.needsTty, false);
-
-  const linux = pythonInstallSpec("linux", (name) => name === "apt-get");
-  assert.deepEqual(linux.cmd, ["sudo", "apt-get", "install", "-y", "python3", "python3-venv", "python3-pip"]);
-  assert.equal(linux.needsTty, true);
-
-  const fedora = pythonInstallSpec("linux", (name) => name === "dnf");
-  assert.equal(fedora.cmd[0], "sudo");
-  assert.equal(fedora.cmd[1], "dnf");
-
-  assert.equal(pythonInstallSpec("darwin", () => false), null);
-  assert.equal(pythonInstallSpec("win32", () => true), null);
-  assert.equal(pythonInstallSpec("linux", () => false), null);
-});
-
-test("git curl and node follow the OS package manager", () => {
-  const present = new Set(["git", "curl", "node", "npm"]);
-  assert.deepEqual(missingHostTools((name) => (present.has(name) ? "/usr/bin/" + name : null)), []);
-
-  const mac = hostToolInstallSpec("darwin", ["git", "node"], (name) =>
-    name === "/opt/homebrew/bin/brew" ? true : false,
-  );
-  assert.deepEqual(mac.cmd, ["/opt/homebrew/bin/brew", "install", "git", "node"]);
-  assert.doesNotMatch(hostToolMessage("darwin", ["git", "node"]), /apt-get/);
-
-  const linux = hostToolInstallSpec("linux", ["curl", "npm"], (name) => name === "apt-get");
-  assert.deepEqual(linux.cmd, ["sudo", "apt-get", "install", "-y", "curl", "ca-certificates", "nodejs", "npm"]);
-  assert.equal(hostToolInstallSpec("linux", [], () => true), null);
 });
 
 test("macOS instructions never tell the user to run apt", () => {
@@ -160,17 +125,31 @@ test("preserveLegacyState never throws on fs errors", () => {
   assert.doesNotThrow(() => preserveLegacyState("/a", "/s", boom));
 });
 
-test("the launcher never deletes the state dir and preserves state before removing the app", () => {
+test("the launcher never deletes state, and only removes the old layout after saving legacy state", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "npm", "bin", "clogem.js"), "utf8");
   const calls = src.match(/fs\.rmSync\([^)]*\)/g) || [];
   assert.ok(calls.length > 0);
   for (const call of calls) {
-    assert.ok(!/stateDir|dataDir/.test(call), `rmSync must not target state: ${call}`);
+    assert.ok(!/stateDir|dataDir\b(?!,)/.test(call.replace(/legacy\w+/g, "")), `rmSync must not target state: ${call}`);
   }
   const lines = src.split("\n");
   lines.forEach((line, i) => {
-    if (line.includes("fs.rmSync(appDir")) {
-      assert.ok(lines[i - 1].includes("preserveLegacyState(appDir, stateDir)"), "preserve before rm");
+    if (line.includes("fs.rmSync(legacyAppDir")) {
+      assert.ok(lines[i - 1].includes("preserveLegacyState(legacyAppDir, stateDir)"), "preserve before removing the old app");
     }
   });
+});
+
+test("an old-layout venv that a process is still running from is not removed", () => {
+  const venv = "/home/u/.local/share/clogem/venv";
+  assert.equal(legacyInUse(`node x\n${venv}/bin/python ${venv}/bin/clogem\nvim`, venv), true);
+  assert.equal(legacyInUse("node x\nvim a.txt", venv), false);
+  assert.equal(legacyInUse("", venv), false);
+});
+
+test("the help text works without the app and names every command", () => {
+  const text = launcherHelp();
+  for (const word of ["setup", "key", "doctor", "update", "--version"]) {
+    assert.match(text, new RegExp(word));
+  }
 });

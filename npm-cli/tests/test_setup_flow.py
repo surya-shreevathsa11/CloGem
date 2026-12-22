@@ -366,3 +366,34 @@ def test_key_command_rejects_unknown_names(tmp_path):
     said = []
     assert run_key("nope", home=tmp_path, environ={"CLOGEM_CONFIG_DIR": str(tmp_path / "c")}, say=said.append, is_tty=True) == 2
     assert any("gemini" in s and "openai" in s for s in said)
+
+
+# ---- the block as an earlier Clogem actually wrote it (end marker with >>>) ----
+def test_old_block_with_the_other_end_marker_is_still_recognised_and_removed(tmp_path):
+    from clogem.services import legacy_env
+
+    home = tmp_path / "h"
+    home.mkdir()
+    rc = home / ".zshrc"
+    rc.write_text(
+        "export A=1\n# >>> clogem setup >>>\nexport CLOGEM_GEMINI_BACKEND=sdk\n"
+        f"export CLOGEM_AUTO_PERMISSIONS=no\nexport GEMINI_API_KEY={GEM}\n# <<< clogem setup >>>\nexport B=2\n"
+    )
+    found = legacy_env.legacy_blocks(home)
+    assert list(found) == [rc]
+    assert legacy_env.usable_values(found[rc]) == {"GEMINI_API_KEY": GEM, "CLOGEM_GEMINI_BACKEND": "sdk"}
+    backup = legacy_env.remove_block(rc)
+    assert backup is not None
+    assert rc.read_text() == "export A=1\nexport B=2\n"
+
+
+def test_doctor_flags_the_permission_default_in_that_block(tmp_path):
+    from clogem.services.doctor import DoctorContext, RunResult, run_doctor
+
+    (tmp_path / ".zshrc").write_text(
+        "# >>> clogem setup >>>\nexport CLOGEM_AUTO_PERMISSIONS=no\n# <<< clogem setup >>>\n"
+    )
+    ctx = DoctorContext(environ={}, which=lambda n: None, run=lambda a, timeout=10.0: RunResult(127),
+                        home=tmp_path, offline=True, repo_root=str(tmp_path))
+    rep = run_doctor(ctx)
+    assert any("older setup" in c.label.lower() for c in rep.checks)

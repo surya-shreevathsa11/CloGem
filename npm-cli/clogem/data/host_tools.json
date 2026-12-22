@@ -1,0 +1,78 @@
+{
+  "_comment": "One table of host tools per package manager. Read by the npm launcher (npm/lib/hosttools.js) and by clogem setup (clogem/services/setup_wizard.py). Keys under packages are the tools Clogem needs: python (with venv and pip), git, curl, node (with npm).",
+  "min_node": 20,
+  "min_python": "3.10",
+  "managers": {
+    "brew": {
+      "label": "Homebrew",
+      "command": ["brew", "install"],
+      "sudo": false,
+      "packages": {
+        "python": ["python@3.12"],
+        "git": ["git"],
+        "curl": ["curl"],
+        "node": ["node"]
+      }
+    },
+    "apt-get": {
+      "label": "apt",
+      "command": ["apt-get", "install", "-y"],
+      "sudo": true,
+      "packages": {
+        "python": ["python3", "python3-venv", "python3-pip"],
+        "git": ["git"],
+        "curl": ["curl", "ca-certificates"],
+        "node": ["nodejs", "npm"]
+      }
+    },
+    "dnf": {
+      "label": "dnf",
+      "command": ["dnf", "install", "-y"],
+      "sudo": true,
+      "packages": {
+        "python": ["python3"],
+        "git": ["git"],
+        "curl": ["curl", "ca-certificates"],
+        "node": ["nodejs", "npm"]
+      }
+    },
+    "zypper": {
+      "label": "zypper",
+      "command": ["zypper", "--non-interactive", "install"],
+      "sudo": true,
+      "packages": {
+        "python": ["python3", "python3-pip"],
+        "git": ["git"],
+        "curl": ["curl", "ca-certificates"],
+        "node": ["nodejs20", "npm20"]
+      }
+    },
+    "apk": {
+      "label": "apk",
+      "command": ["apk", "add"],
+      "sudo": true,
+      "packages": {
+        "python": ["python3", "py3-pip"],
+        "git": ["git"],
+        "curl": ["curl", "ca-certificates"],
+        "node": ["nodejs", "npm"]
+      }
+    },
+    "pacman": {
+      "label": "pacman",
+      "command": ["pacman", "-S", "--noconfirm"],
+      "sudo": true,
+      "packages": {
+        "python": ["python"],
+        "git": ["git"],
+        "curl": ["curl", "ca-certificates"],
+        "node": ["nodejs", "npm"]
+      }
+    }
+  },
+  "order": {
+    "darwin": ["brew"],
+    "linux": ["apt-get", "dnf", "zypper", "apk", "pacman"]
+  },
+  "node_guidance": "The system Node can be older than 20. Install a current Node with nvm (https://github.com/nvm-sh/nvm), fnm (https://github.com/Schniz/fnm) or NodeSource (https://github.com/nodesource/distributions)."
+}

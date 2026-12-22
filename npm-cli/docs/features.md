@@ -125,7 +125,7 @@ On `/build`, Clogem can execute repo checks and feed failures into correction pa
 
 ## 12) Frontend rules
 
-For `/build` tasks that name a frontend toolchain (Tailwind, React, Vue, ...), Clogem adds the strict rules in `.ai/FRONTEND.md` (semantic HTML, accessibility, responsive CSS, a consistent visual system) to the build prompts.
+For `/build` tasks that name a frontend toolchain (Tailwind, React, Vue, ...), Clogem adds the strict rules in `clogem/ai/FRONTEND.md` (semantic HTML, accessibility, responsive CSS, a consistent visual system) to the build prompts.
 
 ## 13) Visual review (frontend)
 

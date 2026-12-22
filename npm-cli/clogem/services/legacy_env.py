@@ -8,6 +8,7 @@ the values and removes the block (after a backup) once they have been moved.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import time
@@ -18,6 +19,19 @@ from clogem.core.keystore import ALLOWED_NAMES
 
 BEGIN = "# >>> clogem setup >>>"
 END = "# <<< clogem setup <<<"
+# Some earlier versions closed the block with ">>>" as well. Both forms are recognised.
+_END_LINE = re.compile(r"^[ \t]*# <<< clogem setup (?:<<<|>>>)[ \t]*$", re.M)
+
+
+def _split_block(text: str):
+    """``(before, body, after)`` for the old block, or None when there is no complete block."""
+    start = text.find(BEGIN)
+    if start < 0:
+        return None
+    end = _END_LINE.search(text, start + len(BEGIN))
+    if end is None:
+        return None
+    return text[:start], text[start + len(BEGIN):end.start()], text[end.end():]
 
 # Written by setup before the first-build prompt existed. It was never an answer from the user.
 _DROPPED = {"CLOGEM_AUTO_PERMISSIONS"}
@@ -28,16 +42,15 @@ def rc_candidates(home: Path) -> List[Path]:
     names = (
         ".zshrc", ".zprofile", ".bashrc", ".bash_profile", ".profile",
         ".config/fish/conf.d/clogem.fish", ".config/fish/config.fish",
-        "Documents/PowerShell/Microsoft.PowerShell_profile.ps1",
-        "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
     )
     return [home / n for n in names]
 
 
 def parse_block(text: str) -> Dict[str, str]:
-    if BEGIN not in text or END not in text:
+    parts = _split_block(text)
+    if parts is None:
         return {}
-    body = text.split(BEGIN, 1)[1].split(END, 1)[0]
+    body = parts[1]
     values: Dict[str, str] = {}
     for line in body.splitlines():
         line = line.strip()
@@ -48,12 +61,6 @@ def parse_block(text: str) -> Dict[str, str]:
             except ValueError:
                 parsed = [raw.strip("'\"")]
             values[key.strip()] = parsed[0] if parsed else ""
-        elif line.lower().startswith("$env:") and "=" in line:
-            left, right = line.split("=", 1)
-            raw = right.strip()
-            if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
-                raw = raw[1:-1].replace("''", "'") if raw[0] == "'" else raw[1:-1]
-            values[left.split(":", 1)[1].strip()] = raw
         elif line.startswith("set -gx ") or line.startswith("set -x "):
             parts = line.split(None, 3)
             if len(parts) == 4:
@@ -69,9 +76,8 @@ def legacy_blocks(home: Path) -> Dict[Path, Dict[str, str]]:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        values = parse_block(text)
-        if BEGIN in text and END in text:
-            found[path] = values
+        if _split_block(text) is not None:
+            found[path] = parse_block(text)
     return found
 
 
@@ -92,10 +98,10 @@ def merged_legacy_values(home: Path) -> Dict[str, str]:
 
 
 def strip_block(text: str) -> str:
-    if BEGIN not in text or END not in text:
+    parts = _split_block(text)
+    if parts is None:
         return text
-    pre, rest = text.split(BEGIN, 1)
-    _old, post = rest.split(END, 1)
+    pre, _old, post = parts
     if post.startswith("\n"):
         post = post[1:]
     return (pre.rstrip("\n") + ("\n" if pre.strip() else "") + post.lstrip("\n")) if (pre.strip() or post.strip()) else ""
@@ -104,7 +110,7 @@ def strip_block(text: str) -> str:
 def remove_block(path: Path, *, now: Optional[float] = None) -> Optional[Path]:
     """Remove the Clogem block from ``path`` after saving ``path.clogem-backup-<time>``. Returns the backup."""
     text = path.read_text(encoding="utf-8")
-    if BEGIN not in text or END not in text:
+    if _split_block(text) is None:
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
     backup = path.with_name(f"{path.name}.clogem-backup-{stamp}")
