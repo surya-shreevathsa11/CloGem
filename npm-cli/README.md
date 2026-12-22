@@ -116,7 +116,7 @@ Clogem is optimized for engineering quality on larger tasks by adding review and
 ### 4) Persistent Context + Managed Memory
 
 - **Standalone:** strong session context, but long-term project decisions are easy to lose across runs.
-- **Clogem:** persists stack/constraints/decisions in `memory.json` (in the Clogem state folder, see [Where Clogem keeps your data](#where-clogem-keeps-your-data)), with pruning/summarization to keep context focused instead of unbounded growth.
+- **Clogem:** remembers stack, constraints and decisions **per project** in the Clogem state folder (see [Where Clogem keeps your data](#where-clogem-keeps-your-data)), with pruning to keep context focused. Model suggestions are saved only after you agree, and `/memory` shows, forgets or clears them.
 
 ### 5) Self-Correcting Validation Loop
 
@@ -634,7 +634,7 @@ pipx install -e . --force --python "$(command -v python3.12)"
 clogem
 ```
 
-On first launch, Clogem creates **`memory.json`** in its state folder (see [Where Clogem keeps your data](#where-clogem-keeps-your-data)), not in your project.
+Clogem keeps each project's memory in its state folder (see [Where Clogem keeps your data](#where-clogem-keeps-your-data)), not in your project.
 
 ### 4. Update after `git pull`
 
@@ -850,7 +850,8 @@ While Clogem is running, you can change models without restarting:
 | `/branch <name>`                           | Create feature branch (blocked on `main`/`master`)                          |
 | `/commit`                                  | Draft + confirm conventional commit (summariser role)                     |
 | `/pr`                                      | Create GitHub PR via `gh`                                                   |
-| `/plan <task>` / `/plan show` / `/plan clear` | Plan-first workflow (`.clogem/plan.md`)                                  |
+| `/plan <task>` / `/plan show` / `/plan clear` | Plan-first workflow (recorded by Clogem; `.clogem/plan.md` is a readable copy) |
+| `/memory` / `/memory forget <n>` / `/memory clear` | Show, forget or clear what Clogem remembers for this project |
 
 
 ### Non-interactive: `clogem run`
@@ -907,7 +908,7 @@ To avoid copying huge projects, the sandbox copies **only git-tracked files** (f
 
 Prefix the **first line** of your message with one of these. A message without `/build` is a conversation. `@` mentions are included in that reply and in `/build`.
 
-On a conversation turn, Clogem uses the command list above. It can add one `Idea:` of its own. If you correct it or say how you want it to work, it stores that as a preference in `memory.json` and follows it on later turns.
+On a conversation turn, Clogem uses the command list above. It can add one `Idea:` of its own. If you correct it or say how you want it to work, Clogem asks before storing that as a preference for this project (`/memory` lists and removes entries).
 
 
 | Command    | Meaning                                                                                     |
@@ -1107,6 +1108,7 @@ pip install ".[vector]"
 | `CLOGEM_MCP_DBSCHEMA_ARGS`           | Args for DB schema MCP server command                                                                                                            |
 | `CLOGEM_MCP_PLUGINS_JSON`            | JSON registry for arbitrary MCP plugins (`name -> {cmd,args,env,timeout_sec}`)                                                                   |
 | `CLOGEM_MCP_<NAME>_ENV`              | Names (space or comma separated) of your own environment variables to hand to that plugin alias; JSON plugins use `"env_pass": [...]`                |
+| `CLOGEM_MEMORY_AUTO`                 | `1` saves model-suggested memory without asking (default: ask in a terminal, never save when unattended)                                          |
 | `CLOGEM_PASS_ENV`                    | Names of extra variables that child processes (provider CLIs, `/run`, validation) may inherit even though they look like secrets                  |
 | `CLOGEM_ALLOW_AUTORUN`               | `1` lets Clogem run model-written code after `/build` without asking (interactive terminals ask per command; `--yes` and god mode also allow it)  |
 | `CLOGEM_TRUST_WORKSPACE`             | `1` trusts the current folder for this session so Codex and Gemini get their folder-trust flags (never applies to restricted folders)             |
@@ -1148,3 +1150,12 @@ pip install ".[vector]"
 - **Folder trust is yours to give.** Clogem passes the provider CLIs their trust flags only for folders you confirmed once (stored in the state folder), for the session with `--yes`/god mode/`CLOGEM_TRUST_WORKSPACE=1`, and never in restricted folders.
 - **MCP plugins need `/mcp/trust <name>`.** Trust is tied to the exact command, arguments and variable names; any change asks again. Automatic context only calls trusted plugins, only for references you typed yourself, and marks the result as untrusted data.
 - **`/github/clone`** accepts only `owner/repo` or a github.com URL, refuses names git could read as options, and clones into a new folder inside the current one.
+
+## Privacy: what leaves your machine
+
+- **Sent to your providers** (Codex/OpenAI, Gemini/Google, Grok/xAI, Claude/Anthropic, for the roles you assigned): your prompt, files you `@`-mention, repository context for `/build`, recent git history for those files, CI logs when you ask Clogem to fix CI, MCP results you trusted, the approved plan, and this project's saved memory. Nothing else.
+- **Never read:** `.env*`, `*.pem`, `*.key`, `id_*`, `credentials*`, `secrets*`, `service-account*`, `.npmrc`, `.pypirc`, `.netrc`, `*.tfstate`, `.aws/`, `.ssh/`, `.gnupg/`, `.kube/`, `.git/` and `.clogem/`. An `@` mention of one is refused with a message. Add a `.clogemignore` to exclude more.
+- **Redacted before sending:** key-shaped text in everything else (OpenAI, Anthropic, Google, GitHub, xAI and AWS keys, private keys, bearer tokens, `API_KEY=...` style assignments) becomes `[REDACTED:kind]`. Clogem prints how many it masked. The same masking applies to errors on screen, logs (`--verbose` never logs HTTP bodies or headers), the session journal, the last-turn trace, memory and `/config`.
+- **Marked as data:** attachments, repository files, git history, CI logs and MCP output are wrapped in `<untrusted-data>` blocks with a standing instruction not to follow anything inside them. Before a build Clogem prints a `Context used:` line.
+- **Plans** are approved only by `/plan` in this install. A `.clogem/plan.md` that arrives with a clone or checkout is ignored.
+- **Memory** is per project, written atomically with mode 0600 (a `.bak` is kept), refuses entries that contain secrets, and an unreadable file is set aside and reported, never overwritten. Memory saved by older versions stays readable as the shared list shown by `/memory`, and models never write to it.

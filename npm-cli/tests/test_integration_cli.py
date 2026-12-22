@@ -26,6 +26,12 @@ def _write_fake_clis(bin_dir: Path) -> None:
                 "    open(_elog, 'a').write(json.dumps(['codex', sorted(k for k in os.environ if k.upper().endswith(('_KEY', '_TOKEN', '_SECRET', '_PASSWORD')) or k.upper().startswith('AWS_') or k == 'GEMINI_CLI_TRUST_WORKSPACE')]) + '\\n')",
                 # codex exec ... prompt is read from stdin when the last arg is '-', else the last arg
                 "prompt = sys.stdin.read() if (args and args[-1] == '-') else (args[-1] if args else '')",
+                "_plog = os.environ.get('CLOGEM_FAKE_PROMPT_LOG')",
+                "if _plog:",
+                "    open(_plog, 'a').write(json.dumps(['codex', prompt]) + '\\n')",
+                "if os.environ.get('CLOGEM_FAKE_FAIL_STDERR'):",
+                "    sys.stderr.write(os.environ['CLOGEM_FAKE_FAIL_STDERR'])",
+                "    sys.exit(1)",
                 "if 'You update long-lived session memory' in prompt:",
                 "    print('NONE')",
                 "elif 'reviewing a draft PDF document body' in prompt:",
@@ -40,7 +46,7 @@ def _write_fake_clis(bin_dir: Path) -> None:
                 "    print('BUILD')",
                 "else:",
                 "    import os",
-                "    print(prompt if os.environ.get('CLOGEM_FAKE_ECHO_PROMPT') else 'Codex mock reply')",
+                "    print(os.environ.get('CLOGEM_FAKE_REPLY') or (prompt if os.environ.get('CLOGEM_FAKE_ECHO_PROMPT') else 'Codex mock reply'))",
             ]
         ),
         encoding="utf-8",
@@ -65,6 +71,9 @@ def _write_fake_clis(bin_dir: Path) -> None:
                 "        prompt = args[i + 1]",
                 "if not sys.stdin.isatty():",
                 "    prompt = sys.stdin.read() + '\\n' + prompt",
+                "_plog = os.environ.get('CLOGEM_FAKE_PROMPT_LOG')",
+                "if _plog:",
+                "    open(_plog, 'a').write(json.dumps(['gemini', prompt]) + '\\n')",
                 "if 'plain text suitable for ReportLab' in prompt or 'PDF document' in prompt or 'drafting the body of a plain-text PDF' in prompt:",
                 "    print('Hello PDF\\n\\nSecond paragraph of the PDF.')",
                 "elif 'reviewing a draft PDF document body' in prompt:",
@@ -256,7 +265,8 @@ def test_cli_build_keeps_state_out_of_package_dir(tmp_path: Path):
     assert proc.returncode == 0
     after = pkg_memory.read_bytes() if pkg_memory.exists() else None
     assert after == before
-    assert (home / "state" / "memory.json").is_file()
+    # Memory now belongs to the project and lives in the state folder, never in the package.
+    assert list((home / "state" / "repos").glob("*/memory.json"))
 
 
 def test_cli_migrates_from_legacy_state_dir_override(tmp_path: Path):

@@ -335,8 +335,9 @@ async def async_main():
 
     # Configure verbose logging if requested
     if settings.debug or getattr(_args, "verbose", False):
-        import logging as _logging
-        _logging.basicConfig(level=_logging.INFO, stream=sys.stderr, force=True)
+        from clogem.core.logging_utils import apply_verbose_logging
+
+        apply_verbose_logging()
 
     # Warm ink on a dark terminal. One accent, no hot pink.
     BORDER = "#3c3834"
@@ -360,6 +361,8 @@ async def async_main():
         console.print(Text(_problem, style=LOG_WARN))
 
     from clogem.safety.workspace import resolve_workspace as _resolve_workspace
+    from clogem.context.untrusted import wrap_untrusted
+    from clogem.core.redact import redact_text, redact_with_count
     from clogem.safety.child_env import local_command_env, provider_env
 
     try:
@@ -375,6 +378,14 @@ async def async_main():
     )
     workspace_restricted = workspace.kind == "restricted"
     write_approval_state: dict = {}
+
+    from clogem.state import disclosure as _disclosure
+    from clogem.core.paths import state_dir as _disclosure_state_dir
+
+    _disclosure_dir = str(_disclosure_state_dir())
+    if _disclosure.should_show(_disclosure_dir):
+        console.print(Text(_disclosure.DISCLOSURE_TEXT, style=MUTED), soft_wrap=True)
+        _disclosure.mark_shown(_disclosure_dir)
 
     if settings.god_mode:
         console.print()
@@ -419,9 +430,15 @@ async def async_main():
     _legacy_dir = os.environ.get("CLOGEM_LEGACY_STATE_DIR", ROOT)
     if _legacy_dir:
         migrate_legacy_state(_legacy_dir, _state)
-    MEMORY_PATH = os.path.join(str(_state), "memory.json")
+    # Memory written from this session lives with the project. The older shared file is still read
+    # (and can be edited with /memory) but nothing a model says is ever written to it.
+    from clogem.state.memory import project_memory_path as _project_memory_path
+
+    GLOBAL_MEMORY_PATH = os.path.join(str(_state), "memory.json")
+    MEMORY_PATH = _project_memory_path(workspace.root)
 
     memory_store = MemoryStore(MEMORY_PATH)
+    global_memory_store = MemoryStore(GLOBAL_MEMORY_PATH)
 
     # Session journal — records tasks and written files for /resume
     _journal = SessionJournal(
@@ -430,14 +447,32 @@ async def async_main():
     _journal.begin_session()
     _resume_context: Optional[str] = None  # set by /resume or `clogem resume`
 
+    _memory_error_shown: set = set()
+
+    def _show_memory_error(store) -> None:
+        if store.load_error and store.load_error not in _memory_error_shown:
+            _memory_error_shown.add(store.load_error)
+            console.print(Text(store.load_error, style=LOG_WARN), soft_wrap=True)
+
     def load_memory():
-        return memory_store.load()
+        mem = memory_store.load()
+        _show_memory_error(memory_store)
+        return mem
 
     def save_memory(data):
         memory_store.save(data)
 
     def format_memory_for_prompt(mem):
-        return memory_store.format_for_prompt(mem)
+        merged = dict(mem)
+        if os.path.isfile(GLOBAL_MEMORY_PATH):
+            shared = global_memory_store.load()
+            _show_memory_error(global_memory_store)
+            for key in ("stack", "preferences", "constraints", "decisions"):
+                merged[key] = list(shared.get(key) or []) + list(mem.get(key) or [])
+            merged["notes"] = "\n".join(
+                x for x in (str(shared.get("notes") or "").strip(), str(mem.get("notes") or "").strip()) if x
+            )
+        return memory_store.format_for_prompt(merged)
 
     # @ mention parser (quoted and unquoted paths). Image mentions are parsed from this
     # stream as regular @ paths and then filtered by extension (.png/.jpg/.webp).
@@ -670,6 +705,24 @@ async def async_main():
                     return "\n".join(lines) + "\n[directory listing truncated]"
         return "\n".join(lines) if lines else "(empty directory)"
 
+    def _scrub_context(text: str, what: str) -> str:
+        """Mask secrets in a block of repository or tool output before it goes into a prompt."""
+        clean, n = redact_with_count(text)
+        if n:
+            console.print(
+                Text(f"Redacted {n} secret(s) found in {what} before sending.", style=LOG_WARN)
+            )
+        return clean
+
+    def _mention_looks_secret(abs_path: str) -> bool:
+        from clogem.context.sensitive_paths import is_sensitive_relpath
+
+        try:
+            rel = os.path.relpath(abs_path, _repo_root())
+        except ValueError:
+            rel = abs_path
+        return is_sensitive_relpath(rel) or is_sensitive_relpath(os.path.basename(abs_path))
+
     def expand_at_mentions(raw: str) -> Tuple[str, str]:
         """Strip @path mentions from task; return (clean_task, attachment_block for prompts)."""
         if "@" not in raw:
@@ -700,6 +753,8 @@ async def async_main():
         seen = set()
         chunks: List[str] = []
         total = 0
+        redacted_total = [0]
+        blocked_names: List[str] = []
         symbol_index_enabled = (
             os.environ.get("CLOGEM_SYMBOL_INDEX", "1").strip().lower()
             not in ("0", "false", "no", "off", "disabled")
@@ -715,6 +770,14 @@ async def async_main():
                 continue
             seen.add(rel)
             abs_p = _resolve_mention_path(rel)
+            if abs_p and _path_allowed_for_mention(abs_p, roots) and _mention_looks_secret(abs_p):
+                chunks.append(
+                    f"### @{rel}\nBlocked: this file looks like a secret (keys, credentials or an "
+                    f".env file), so it was not read or sent.\n\n"
+                )
+                total += len(chunks[-1])
+                blocked_names.append(rel)
+                continue
             if not abs_p or not _path_allowed_for_mention(abs_p, roots):
                 # Symbol resolution (ctags/universal-ctags) best-effort:
                 # allow `@MyClassName` to inline the definition snippet.
@@ -739,9 +802,11 @@ async def async_main():
                                 label = os.path.relpath(res.tag.path, _repo_root())
                             except ValueError:
                                 label = res.tag.path
+                            _snip, _n_red = redact_with_count(res.snippet)
+                            redacted_total[0] += _n_red
                             block = (
                                 f"### @{rel} (symbol in {label}:{res.start_line}-{res.end_line})\n"
-                                f"```\n{res.snippet}\n```\n\n"
+                                f"```\n{_snip}\n```\n\n"
                             )
                             if total + len(block) <= max_total:
                                 chunks.append(block)
@@ -772,6 +837,8 @@ async def async_main():
                 body = _dir_listing_for_mention(abs_p, 100)
             else:
                 body = "[not a file or directory]"
+            body, _n_red = redact_with_count(body)
+            redacted_total[0] += _n_red
             block = f"### {label}\n```\n{body}\n```\n\n"
             if total + len(block) > max_total:
                 chunks.append(
@@ -781,10 +848,26 @@ async def async_main():
             total += len(block)
             chunks.append(block)
 
+        if blocked_names:
+            console.print(
+                Text(
+                    "Blocked (looks like a secret, not sent): " + ", ".join(f"@{n}" for n in blocked_names),
+                    style=LOG_WARN,
+                )
+            )
+        if redacted_total[0]:
+            console.print(
+                Text(
+                    f"Redacted {redacted_total[0]} secret(s) found in attached files before sending.",
+                    style=LOG_WARN,
+                )
+            )
         if not chunks:
             return clean or raw, ""
         header = "## Referenced files and folders (@ mentions)\n\n"
-        attach = header + "".join(chunks) + "---\n\n"
+        attach = wrap_untrusted(
+            "files and folders the user attached with @", header + "".join(chunks)
+        )
         if not clean:
             clean = "(Task text is empty; use the @ references and CODEX.md for intent.)"
         return clean, attach
@@ -2588,6 +2671,7 @@ Return project edits as:
         ("/github/info", "Inspect public GitHub repository details"),
         ("/github/clone", "Clone a GitHub repo into current directory"),
         ("/mcp/plugins", "List configured MCP plugins"),
+        ("/memory", "Show, forget or clear what Clogem remembers"),
         ("/mcp/trust", "Trust an MCP plugin after checking its command"),
         ("/mcp/tools", "List tools from an MCP plugin"),
         ("/mcp/call", "Call a tool on an MCP plugin"),
@@ -3003,26 +3087,82 @@ Return project edits as:
         visible = "\n".join(out_lines).strip()
         return visible, persists
 
+    def _confirm_memory(kind: str, val: str) -> bool:
+        try:
+            ans = console.input(
+                Text(f"Remember this {kind}? \"{val[:200]}\" [y/N]: ", style=TITLE)
+            ).strip().lower()
+        except EOFError:
+            return False
+        return ans in ("y", "yes")
+
     def apply_persist_directives(mem, persists) -> bool:
-        """Apply auto-persist lines; save if any. Returns whether memory changed."""
+        """Save model-suggested memory only after the user agrees. Returns whether memory changed."""
+        if not persists:
+            return False
+        from clogem.state.memory import select_persists
+
+        accepted, declined = select_persists(
+            persists,
+            interactive=sys.stdin.isatty(),
+            ask=_confirm_memory,
+            auto=os.environ.get("CLOGEM_MEMORY_AUTO", "").strip().lower() in ("1", "true", "yes", "on"),
+        )
+        if declined:
+            console.print(
+                Text(
+                    f"Not saved to memory: {declined} suggestion(s) from the model need your approval "
+                    "(run in a terminal, or set CLOGEM_MEMORY_AUTO=1).",
+                    style=MUTED,
+                ),
+                soft_wrap=True,
+            )
+        if not accepted:
+            return False
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        changed = False
-        for kind, val in persists:
-            changed = True
-            if kind == "note":
-                prev = (mem.get("notes") or "").strip()
-                mem["notes"] = (prev + "\n" + val).strip() if prev else val
-            elif kind == "stack":
-                mem.setdefault("stack", []).append(val)
-            elif kind == "constraints":
-                mem.setdefault("constraints", []).append(val)
-            elif kind == "decision":
-                mem.setdefault("decisions", []).append({"date": now, "text": val})
-            elif kind == "preference":
-                mem.setdefault("preferences", []).append(val)
-        if changed:
-            save_memory(mem)
-        return changed
+
+        def _apply(m: dict) -> None:
+            for kind, val in accepted:
+                if kind == "note":
+                    prev = (m.get("notes") or "").strip()
+                    m["notes"] = (prev + "\n" + val).strip() if prev else val
+                elif kind == "stack":
+                    m.setdefault("stack", []).append(val)
+                elif kind == "constraints":
+                    m.setdefault("constraints", []).append(val)
+                elif kind == "decision":
+                    m.setdefault("decisions", []).append({"date": now, "text": val})
+                elif kind == "preference":
+                    m.setdefault("preferences", []).append(val)
+
+        fresh = memory_store.update(_apply)
+        mem.clear()
+        mem.update(fresh)
+        return True
+
+    def _confirm_clear(question: str) -> bool:
+        if not sys.stdin.isatty():
+            console.print(Text("Clearing memory needs a terminal to confirm.", style=LOG_WARN))
+            return False
+        try:
+            return console.input(Text(f"{question} [y/N]: ", style=TITLE)).strip().lower() in ("y", "yes")
+        except EOFError:
+            return False
+
+    def _memory_handler(task: str) -> bool:
+        from clogem.services.memory_commands import handle_memory_command
+
+        return handle_memory_command(
+            task,
+            project_store=memory_store,
+            global_store=global_memory_store,
+            console=console,
+            Text=Text,
+            MUTED=MUTED,
+            LOG_WARN=LOG_WARN,
+            LOG_OK=LOG_OK,
+            confirm=_confirm_clear,
+        )
 
     MEMORY_EXTRACT_SESSION = prompt_defs.MEMORY_EXTRACT_SESSION
     MEMORY_EXTRACT_PROJECT = prompt_defs.MEMORY_EXTRACT_PROJECT
@@ -3037,8 +3177,8 @@ Return project edits as:
             apply_persist_directives(mem, persists)
 
     async def auto_memory_after_code_session(mem, task: str, summary: str) -> None:
-        t = task.replace("__", "")[:6000]
-        s = summary.replace("__", "")[:12000]
+        t = redact_text(task.replace("__", "")[:6000])
+        s = redact_text(summary.replace("__", "")[:12000])
         prompt = (
             MEMORY_EXTRACT_SESSION.replace("__TASK__", t).replace("__SUMMARY__", s)
         )
@@ -3063,8 +3203,8 @@ Return project edits as:
         _say("[clogem] Session memory step finished.")
 
     async def auto_memory_after_project_session(mem, task: str, file_names: str) -> None:
-        t = task.replace("__", "")[:6000]
-        f = file_names.replace("__", "")[:4000]
+        t = redact_text(task.replace("__", "")[:6000])
+        f = redact_text(file_names.replace("__", "")[:4000])
         prompt = MEMORY_EXTRACT_PROJECT.replace("__TASK__", t).replace("__FILES__", f)
         _say(
             "[clogem] Saving session memory (extra Codex call) — "
@@ -3560,6 +3700,7 @@ Return project edits as:
                 run_gemini=run_gemini,
                 config_sources=config_sources,
                 plan_ttl_hours=settings.plan_ttl_hours,
+                memory_handler=_memory_handler,
             )
 
             # Task pipeline registry (PDF, plan slash, CI-fix prep)
@@ -3610,7 +3751,9 @@ Return project edits as:
             async def _ci_fix_prep(t: str):
                 ok, logs = await asyncio.to_thread(_fetch_ci_logs, _repo_root())
                 if ok and logs.strip():
-                    return f"## CI logs\n\n{logs}\n\n"
+                    return wrap_untrusted(
+                        "CI logs", f"## CI logs\n\n{_scrub_context(logs, 'the CI logs')}"
+                    )
                 return None
 
             _pipeline_handled, _ci_ctx = await _run_task_pipelines(
@@ -3735,7 +3878,7 @@ Return project edits as:
                         )
                         if (rt_err or "").strip():
                             console.print(
-                                Text((rt_err or "").strip()[:1200], style=LOG_ERR)
+                                Text(redact_text((rt_err or "").strip())[:1200], style=LOG_ERR)
                             )
                         console.print()
                         _token_turn_footer()
@@ -3841,7 +3984,7 @@ Return project edits as:
                     )
                     if (ask_err or "").strip():
                         console.print(
-                            Text((ask_err or "").strip()[:800], style=LOG_ERR)
+                            Text(redact_text((ask_err or "").strip())[:800], style=LOG_ERR)
                         )
                     console.print()
                     _token_turn_footer()
@@ -3872,6 +4015,15 @@ Return project edits as:
                 resolve_mention_path=_resolve_mention_path,
                 mention_roots_list=_mention_roots_list,
                 path_allowed_for_mention=_path_allowed_for_mention,
+            )
+
+            auto_context_block = _scrub_context(auto_context_block, "repository context")
+            symbol_dep_context_block = _scrub_context(
+                symbol_dep_context_block, "symbol context"
+            )
+            auto_context_block = wrap_untrusted("repository files", auto_context_block)
+            symbol_dep_context_block = wrap_untrusted(
+                "repository symbols", symbol_dep_context_block
             )
 
             frontend_ctx = frontend_context_for_task(task_clean, FRONTEND_RULES)
@@ -4058,6 +4210,25 @@ Return project edits as:
                 # Only references the user typed themselves: never ones that arrived via CI logs or @files.
                 _mcp_ctx_block = _gather_mcp_context(task or "", settings)
                 _plan_ctx_block = _read_plan_block(_repo_root(), settings.plan_ttl_hours)
+                _used = []
+                if attach_block:
+                    _used.append(f"{attach_block.count('### ')} attached item(s)")
+                if auto_context_block:
+                    _used.append(f"repository context ({len(auto_context_block)} chars)")
+                if symbol_dep_context_block:
+                    _used.append("symbol context")
+                if _plan_ctx_block:
+                    _used.append("approved plan")
+                if _mcp_ctx_block:
+                    _used.append("MCP results")
+                if _ci_ctx:
+                    _used.append("CI logs")
+                if mem_block.strip():
+                    _used.append("saved memory")
+                console.print(
+                    Text("Context used: " + (", ".join(_used) if _used else "just your request"), style=MUTED),
+                    soft_wrap=True,
+                )
                 with _stage("draft", provider=role_provider_map.get("coder", "codex")):
                     raw, draft_err, draft_rc = await run_role(
                         "coder",
@@ -4073,7 +4244,7 @@ Return project edits as:
                     console.print()
                     _say(f"[clogem] ERROR: Codex draft exited with code {draft_rc}.")
                     if (draft_err or "").strip():
-                        clip = (draft_err or "").strip()[:1200]
+                        clip = redact_text((draft_err or "").strip())[:1200]
                         if len((draft_err or "").strip()) > 1200:
                             clip += "..."
                         console.print(Text(clip, style=LOG_ERR))
@@ -4255,7 +4426,7 @@ Return project edits as:
                                 )
                         else:
                             if (verr or "").strip():
-                                console.print(Text((verr or "").strip()[:800], style=LOG_WARN))
+                                console.print(Text(redact_text((verr or "").strip())[:800], style=LOG_WARN))
                             trace_done("Visual fix pass failed; keeping prior project state.")
 
                 await auto_memory_after_project_session(
@@ -4316,6 +4487,9 @@ Return project edits as:
             except Exception:
                 logger.debug("Git context block generation failed", exc_info=True)
                 git_ctx_block = ""
+            git_ctx_block = wrap_untrusted(
+                "recent git history", _scrub_context(git_ctx_block, "recent git history")
+            )
             review_context = (
                 f"{mem_block}{attach_block}{frontend_rules}{mode_hint}{GEMINI_RULES}"
                 f"{git_ctx_block}"
@@ -4330,7 +4504,7 @@ Return project edits as:
                 console.print()
                 _say(f"[clogem] ERROR: Gemini exited with code {gem_rev_rc}.")
                 if (gem_rev_err or "").strip():
-                    clip = (gem_rev_err or "").strip()[:1200]
+                    clip = redact_text((gem_rev_err or "").strip())[:1200]
                     if len((gem_rev_err or "").strip()) > 1200:
                         clip += "..."
                     console.print(Text(clip, style=LOG_ERR))
@@ -4495,7 +4669,7 @@ Return ONLY code.
                     )
                 )
                 if (imp_err or "").strip():
-                    clip = (imp_err or "").strip()[:800]
+                    clip = redact_text((imp_err or "").strip())[:800]
                     if len((imp_err or "").strip()) > 800:
                         clip += "..."
                     console.print(Text(clip, style=LOG_WARN))

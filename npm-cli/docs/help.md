@@ -54,9 +54,10 @@ If you map a role to `grok` and neither the `grok` CLI nor `XAI_API_KEY` is avai
 
 ## Plan commands
 
-- `/plan <task>`: write `.clogem/plan.md` via planner role
+- `/plan <task>`: record an approved plan via planner role
 - `/plan show`: display current plan if fresh
-- `/plan clear`: remove `.clogem/plan.md`
+- `/plan clear`: remove the recorded plan
+- `/memory`, `/memory forget <n>`, `/memory clear`: manage what Clogem remembers for this project
 
 ## Repo and local execution commands
 

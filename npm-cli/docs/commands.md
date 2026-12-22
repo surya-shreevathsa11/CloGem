@@ -39,7 +39,7 @@ Prefix your message with one of these. They do not change model settings for fut
 | `/ask <question>` | Answer directly — no build pipeline | Always available |
 | `/build <task>` | Run the full build pipeline and write project files | Always available |
 | `/debug <task>` | Debugging and root-cause conversation; does not edit the repo | Always available |
-| `/plan <task>` | Planning and milestones emphasis; write or update `.clogem/plan.md` | Always available; `run_role` must be wired (it is in the REPL) |
+| `/plan <task>` | Planning and milestones emphasis; records the plan and a copy in `.clogem/plan.md` | Always available; `run_role` must be wired (it is in the REPL) |
 | `/research <query>` | Each available model researches independently; the orchestrator verifies conflicts and compiles one answer. `@` files stay source-only | Always available |
 | `/resume` | Show a numbered list of recent sessions; pick one to load its context (tasks done, files written, memory snapshot) into the current session | Always available |
 
@@ -91,12 +91,12 @@ Require `gh` on `PATH` for PR commands. Require `run_role` to be wired (true in 
 
 ## Plan commands
 
-Plans are written to `.clogem/plan.md` and included in build prompts until they expire (default 48 hours, configurable via `CLOGEM_PLAN_TTL_HOURS`).
+Plans are recorded by Clogem in its state folder (keyed by repository) when you run `/plan`, with a readable copy in `.clogem/plan.md`. Only a recorded plan is included in build prompts, until it expires 48 hours after approval (`CLOGEM_PLAN_TTL_HOURS`). A `plan.md` that came with a clone or checkout is ignored, and so is an edited copy.
 
 | Command | What it does | How to enable |
 |---------|-------------|---------------|
-| `/plan <task>` | Generate or update `.clogem/plan.md` via the planner role | Always available |
-| `/plan clear` | Delete `.clogem/plan.md` | Always available |
+| `/plan <task>` | Generate and approve a plan via the planner role | Always available |
+| `/plan clear` | Delete the recorded plan and its copy | Always available |
 | `/plan show` | Display the current plan if it hasn't expired | Always available |
 
 ---
@@ -187,7 +187,8 @@ Require the `vector` optional dependency group (`pip install ".[vector]"`) and `
 | `CLOGEM_GEMINI_MODEL` | — | Gemini model ID at startup |
 | `CLOGEM_GOD_MODE` | `0` | Auto-grant all permissions, no prompts (`1` to enable) |
 | `CLOGEM_MCP_PLUGINS_JSON` | `""` | JSON config for MCP plugins |
-| `CLOGEM_PLAN_TTL_HOURS` | `48` | How long `.clogem/plan.md` stays active before expiring |
+| `CLOGEM_PLAN_TTL_HOURS` | `48` | How long an approved plan stays active before expiring |
+| `CLOGEM_MEMORY_AUTO` | `0` | `1` saves model-suggested memory without asking |
 | `CLOGEM_ROLE_PROVIDER_MAP` | `""` | Startup role mapping, e.g. `coder=claude,reviewer=gemini` |
 | `CLOGEM_STREAM_OUTPUT` | `1` | Enable streaming token output to stdout (`0` to disable) |
 | `CLOGEM_WORKSPACE` | — | Project folder to use instead of the current directory (same as `--workspace`) |
@@ -216,3 +217,13 @@ vector_rag = true
 log_dir = ".clogem/logs"
 profile_name = "thorough"   # "default" | "fast" | "thorough"
 ```
+
+## Memory commands
+
+| Command | What it does |
+|---------|--------------|
+| `/memory` (or `/memory show`) | List what Clogem remembers, numbered, for this project and the shared list from older versions |
+| `/memory forget <n>` | Forget entry `n` of this project's list (`/memory forget global <n>` for the shared list) |
+| `/memory clear` | Forget everything for this project after you confirm; the shared list is untouched |
+
+Memory the model suggests is saved only after you answer yes in a terminal. Entries containing secrets are never saved.

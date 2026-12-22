@@ -168,7 +168,7 @@ Clogem maintains session/project continuity:
 
 ## 18) Plan-first and MCP context
 
-- `/plan` writes `.clogem/plan.md`; fresh plans prepend to BUILD prompts
+- `/plan` records an approved plan in the state folder (plus a copy in `.clogem/plan.md`); only recorded, unexpired plans prepend to BUILD prompts
 - BUILD auto-injects MCP context when Jira/GitHub refs match configured plugins
 
 ## 19) Config profiles
