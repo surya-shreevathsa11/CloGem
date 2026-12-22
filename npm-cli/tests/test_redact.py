@@ -120,3 +120,69 @@ def test_real_key_redacted_in_first_and_last_chunk_of_huge_text():
     body = "word " * 100000
     out = redact_text(f"{key} {body} {key}")
     assert key not in out
+
+
+# ---- shared helpers used by prompts, /config, logs and errors (#86, #94) ----
+from clogem.core.redact import (
+    RedactingFilter,
+    contains_secret,
+    mask_secret,
+    redact_with_count,
+    safe_settings_dict,
+)
+
+
+def test_redact_with_count_counts_every_match():
+    a = "sk-ant-" + "A1b2C3d4" * 4
+    b = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    out, n = redact_with_count(f"one {a} two {b} three password=hunter2")
+    assert n == 3
+    assert a not in out and b not in out and "hunter2" not in out
+    assert redact_with_count("nothing here") == ("nothing here", 0)
+    assert redact_with_count("") == ("", 0)
+
+
+def test_contains_secret():
+    assert contains_secret("key sk-abcdefghijklmnopqrstuvwxyz123456")
+    assert contains_secret("API_KEY=abc12345")
+    assert not contains_secret("use the openai client")
+
+
+def test_mask_secret_keeps_only_a_hint():
+    assert mask_secret("sk-abcdefghijklmnopqrstuvwxyz1234") == "sk-...1234"
+    assert mask_secret("shortkey") == "****"
+    assert mask_secret("") == "(unset)"
+    assert mask_secret(None) == "(unset)"
+
+
+def test_safe_settings_dict_masks_mcp_json_values_and_keeps_structure():
+    import json
+
+    from clogem.core.config import Settings
+
+    raw = json.dumps({"jira": {"cmd": "jira-mcp", "env": {"JIRA_TOKEN": "tok-123456789", "URL": "https://x"}, "env_pass": ["A"]}})
+    s = Settings(mcp_plugins_json=raw)
+    out = safe_settings_dict(s)
+    blob = json.dumps(out)
+    assert "tok-123456789" not in blob
+    assert "jira-mcp" in blob and "JIRA_TOKEN" in blob
+    assert out["mcp_plugins_json"]  # still shown, but masked
+    assert safe_settings_dict(Settings())["mcp_plugins_json"] == ""
+
+
+def test_safe_settings_dict_masks_any_secret_looking_field():
+    out = safe_settings_dict({"openai_api_key": "sk-abcdefghijklmnopqrstuvwxyz1234", "model": "gpt", "note": "sk-abcdefghijklmnopqrstuvwxyz1234"})
+    assert out["openai_api_key"] == "sk-...1234"
+    assert out["model"] == "gpt"
+    assert "abcdefghijklmnop" not in out["note"]
+
+
+def test_logging_filter_redacts_message_and_args():
+    import logging
+
+    rec = logging.LogRecord("x", logging.INFO, "f", 1, "auth failed for %s", ("sk-abcdefghijklmnopqrstuvwxyz123456",), None)
+    assert RedactingFilter().filter(rec) is True
+    assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in rec.getMessage()
+    rec2 = logging.LogRecord("x", logging.INFO, "f", 1, "Authorization: Bearer abc.def.ghi", (), None)
+    RedactingFilter().filter(rec2)
+    assert "abc.def.ghi" not in rec2.getMessage()
