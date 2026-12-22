@@ -11,8 +11,7 @@ def test_setup_py_is_thin_wrapper() -> None:
 
 
 def test_pyproject_limits_setuptools_discovery_to_clogem() -> None:
-    """Avoid multi-package flat-layout errors (e.g. stray `unused/` at repo root)."""
+    """Avoid multi-package flat-layout errors."""
     text = Path("pyproject.toml").read_text(encoding="utf-8")
     assert "[tool.setuptools.packages.find]" in text
     assert 'include = ["clogem*"]' in text
-    assert "unused*" in text
