@@ -326,17 +326,25 @@ def test_cli_pdf_intent_does_not_trigger_build_pipeline(tmp_path: Path):
     repo_root = Path(__file__).resolve().parents[1]
     bin_dir = tmp_path / "bin"
     _write_fake_clis(bin_dir)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
 
     proc = _run_cli(
         repo_root,
         "generate a pdf hello\n/exit\n",
         bin_dir,
         extra_env={"CLOGEM_GEMINI_BACKEND": "cli"},
+        cwd=work_dir,
     )
     out = (proc.stdout or "") + "\n" + (proc.stderr or "")
     assert proc.returncode == 0
     assert "Initial output" not in out
+    assert "Refusing to write PDF" not in out
     assert "PDF generated" in out or "Wrote:" in out
+    pdf_dir = Path(os.environ["CLOGEM_PDF_OUTPUT_DIR"])
+    assert list(pdf_dir.glob("clogem-output*.pdf"))
+    assert not list(work_dir.glob("*.pdf"))
+    assert not list(repo_root.glob("clogem-output*.pdf"))
 
 
 def test_cli_research_without_attachments_skips_build_pipeline(tmp_path: Path):

@@ -194,7 +194,7 @@ Require the `vector` optional dependency group (`pip install ".[vector]"`) and `
 | `CLOGEM_HOME` | OS default | Folder for the app, environment and state |
 | `CLOGEM_JOURNAL_MAX_DAYS` / `CLOGEM_JOURNAL_MAX_BYTES` | `90` / `5242880` | Session history retention |
 | `CLOGEM_LOG_KEEP_TURNS` | `20` | Per-turn traces kept in `.clogem/logs/turns/` |
-| `CLOGEM_PDF_OUTPUT_DIR` | current directory | Where generated PDFs are written |
+| `CLOGEM_PDF_OUTPUT_DIR` | current directory | Where generated PDFs are written; the folder may be anywhere, not just inside the project |
 
 ---
 
