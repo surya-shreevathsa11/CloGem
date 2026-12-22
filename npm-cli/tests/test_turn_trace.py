@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from clogem.turn_trace import begin_turn, end_turn, stage, write_last_turn
+from clogem.state.turn_trace import begin_turn, end_turn, stage, write_last_turn
 
 
 def test_stage_records_duration(tmp_path) -> None:
@@ -114,7 +114,7 @@ def test_turn_files_are_private(tmp_path) -> None:
 
 
 def test_per_turn_write_failure_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
-    import clogem.turn_trace as tt
+    import clogem.state.turn_trace as tt
 
     tr = begin_turn()
     end_turn()

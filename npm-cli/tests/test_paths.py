@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from clogem import paths
+from clogem.core import paths
 from clogem.services.plan_pipeline import write_plan_file
-from clogem.turn_trace import begin_turn, end_turn, stage, write_last_turn
+from clogem.state.turn_trace import begin_turn, end_turn, stage, write_last_turn
 
 
 def test_data_root_linux(tmp_path: Path):

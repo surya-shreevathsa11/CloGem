@@ -4,13 +4,13 @@ import asyncio
 import os
 from typing import Awaitable, Callable, List, Optional, Sequence, Tuple
 
-from clogem.prompts import (
+from clogem.providers.prompts import (
     RESEARCH_COMPILE_PROMPT,
     RESEARCH_INDEPENDENT_PROMPT,
     RESEARCH_MODE_PROMPT_WITH_SOURCES,
     RESEARCH_WEB_PROMPT,
 )
-from clogem.role_mapping import grok_provider_available
+from clogem.providers.role_mapping import grok_provider_available
 from clogem.ui import activity_note, gemini_error_is_final, is_model_dump
 
 RunModel = Callable[[str, str, str], Awaitable[Tuple[str, str, int]]]

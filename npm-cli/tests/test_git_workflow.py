@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from clogem.git_workflow import (
+from clogem.integrations.git_workflow import (
     create_branch,
     current_branch,
     fetch_issue_context,
@@ -86,7 +86,7 @@ def test_git_diff_written_missing_files_returns_no_diff(tmp_path):
 
 def test_create_branch_rejects_from_protected(tmp_path):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    with patch("clogem.git_workflow.current_branch", return_value="main"):
+    with patch("clogem.integrations.git_workflow.current_branch", return_value="main"):
         ok, msg = create_branch(str(tmp_path), "feat/test")
     assert not ok
     assert "protected" in msg.lower()
@@ -94,7 +94,7 @@ def test_create_branch_rejects_from_protected(tmp_path):
 
 def test_create_branch_rejects_invalid_name(tmp_path):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    with patch("clogem.git_workflow.current_branch", return_value="feat/existing"):
+    with patch("clogem.integrations.git_workflow.current_branch", return_value="feat/existing"):
         ok, msg = create_branch(str(tmp_path), "bad name!")
     assert not ok
     assert "invalid" in msg.lower()
@@ -102,7 +102,7 @@ def test_create_branch_rejects_invalid_name(tmp_path):
 
 def test_create_branch_rejects_empty_name(tmp_path):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    with patch("clogem.git_workflow.current_branch", return_value="feat/existing"):
+    with patch("clogem.integrations.git_workflow.current_branch", return_value="feat/existing"):
         ok, msg = create_branch(str(tmp_path), "")
     assert not ok
     assert "required" in msg.lower()
@@ -114,14 +114,14 @@ def test_create_branch_rejects_empty_name(tmp_path):
 
 
 def test_git_commit_rejects_on_main():
-    with patch("clogem.git_workflow.current_branch", return_value="main"):
+    with patch("clogem.integrations.git_workflow.current_branch", return_value="main"):
         ok, msg = git_commit("/tmp", "test: commit message")
     assert not ok
     assert "protected" in msg.lower()
 
 
 def test_git_commit_rejects_empty_message():
-    with patch("clogem.git_workflow.current_branch", return_value="feat/branch"):
+    with patch("clogem.integrations.git_workflow.current_branch", return_value="feat/branch"):
         ok, msg = git_commit("/tmp", "")
     assert not ok
     assert "empty" in msg.lower()
@@ -133,7 +133,7 @@ def test_git_commit_rejects_empty_message():
 
 
 def test_gh_available_returns_bool():
-    with patch("clogem.git_workflow.subprocess.run") as mock_run:
+    with patch("clogem.integrations.git_workflow.subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0)
         assert gh_available() is True
         mock_run.return_value = MagicMock(returncode=1)
@@ -141,7 +141,7 @@ def test_gh_available_returns_bool():
 
 
 def test_gh_available_false_on_timeout():
-    with patch("clogem.git_workflow.subprocess.run") as mock_run:
+    with patch("clogem.integrations.git_workflow.subprocess.run") as mock_run:
         import subprocess
 
         mock_run.side_effect = subprocess.TimeoutExpired(cmd=["gh"], timeout=5)
@@ -149,7 +149,7 @@ def test_gh_available_false_on_timeout():
 
 
 def test_fetch_issue_context_no_gh():
-    with patch("clogem.git_workflow.gh_available", return_value=False):
+    with patch("clogem.integrations.git_workflow.gh_available", return_value=False):
         ok, msg = fetch_issue_context(1)
     assert not ok
     assert "gh" in msg.lower()

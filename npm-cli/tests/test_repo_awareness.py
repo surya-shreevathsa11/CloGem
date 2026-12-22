@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from clogem.repo_awareness import (
+from clogem.context.repo_awareness import (
     AutoRepoContextConfig,
     build_repo_context_block,
     expand_dependency_closure,
@@ -60,7 +60,7 @@ def test_build_repo_context_block_includes_snippets(tmp_path: Path):
 
 
 def test_iter_source_files_skips_clogem_and_sensitive(tmp_path: Path):
-    from clogem.repo_awareness import iter_source_files
+    from clogem.context.repo_awareness import iter_source_files
 
     (tmp_path / ".clogem").mkdir()
     (tmp_path / ".clogem" / "manifest.json").write_text("{}", encoding="utf-8")
@@ -80,7 +80,7 @@ import pytest
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks")
 def test_iter_source_files_skips_symlink_escapes(tmp_path: Path):
-    from clogem.repo_awareness import iter_source_files
+    from clogem.context.repo_awareness import iter_source_files
 
     repo = tmp_path / "repo"
     (repo / "src").mkdir(parents=True)

@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import types
 
-from clogem.vector_index import VectorIndex, VectorIndexConfig
+from clogem.context.vector_index import VectorIndex, VectorIndexConfig
 
 
 def test_vector_manifest_detects_changes(tmp_path: Path):
@@ -56,11 +56,11 @@ def test_build_or_load_skips_stale_check_within_throttle_window(tmp_path: Path, 
         calls["stale"] += 1
         calls["open"] += 1
         idx._cached_table = {"name": "code_chunks"}
-        idx._last_refresh_check_at = __import__("clogem.vector_index", fromlist=["time"]).time.monotonic()
+        idx._last_refresh_check_at = __import__("clogem.context.vector_index", fromlist=["time"]).time.monotonic()
         return False
 
     t = {"now": 100.0}
-    monkeypatch.setattr("clogem.vector_index.time.monotonic", lambda: t["now"])
+    monkeypatch.setattr("clogem.context.vector_index.time.monotonic", lambda: t["now"])
     monkeypatch.setattr(idx, "refresh", fake_refresh)
 
     first = idx.build_or_load()
@@ -88,7 +88,7 @@ def test_build_or_load_reuses_cached_table(tmp_path: Path, monkeypatch):
     def fake_refresh():
         opens["count"] += 1
         idx._cached_table = {"name": "code_chunks"}
-        idx._last_refresh_check_at = __import__("clogem.vector_index", fromlist=["time"]).time.monotonic()
+        idx._last_refresh_check_at = __import__("clogem.context.vector_index", fromlist=["time"]).time.monotonic()
         return False
 
     monkeypatch.setattr(idx, "refresh", fake_refresh)

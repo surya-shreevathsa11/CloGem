@@ -5,11 +5,11 @@ import re
 from dataclasses import dataclass
 from typing import Any, List, Set, Tuple
 
-from clogem.config import Settings
-from clogem.frontend_detection import detect_frontend_heavy_task, detect_frontend_task
-from clogem.graph import build_symbol_dependency_context_from_source_files
-from clogem.logging_utils import get_logger
-from clogem.repo_awareness import AutoRepoContextConfig, auto_repo_context_block_for_task
+from clogem.core.config import Settings
+from clogem.context.frontend_detection import detect_frontend_heavy_task, detect_frontend_task
+from clogem.context.graph import build_symbol_dependency_context_from_source_files
+from clogem.core.logging_utils import get_logger
+from clogem.context.repo_awareness import AutoRepoContextConfig, auto_repo_context_block_for_task
 
 logger = get_logger(__name__)
 
@@ -31,7 +31,7 @@ def expand_rag_context_with_symbols(
     if not rag_chunks:
         return ""
     try:
-        from clogem.symbols import SymbolIndex
+        from clogem.context.symbols import SymbolIndex
     except Exception:
         logger.debug("SymbolIndex import failed during Sym-RAG expansion", exc_info=True)
         return ""
@@ -152,7 +152,7 @@ def build_context_blocks(
             vector_rag_on = settings.vector_rag
             if vector_rag_on:
                 try:
-                    from clogem.vector_index import (
+                    from clogem.context.vector_index import (
                         VectorIndexConfig,
                         semantic_search_repo,
                     )
@@ -214,7 +214,7 @@ def build_context_blocks(
         try:
             symbol_index_enabled = settings.symbol_index
             if symbol_index_enabled:
-                from clogem.symbols import SymbolIndex
+                from clogem.context.symbols import SymbolIndex
 
                 def _extract_mentioned_source_files(raw_task: str) -> List[str]:
                     files: List[str] = []

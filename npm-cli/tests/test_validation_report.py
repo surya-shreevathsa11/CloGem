@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from clogem.validation import (
+from clogem.safety.validation import (
     ValidationReport,
     copy_repo_to_sandbox_with_extras,
     detect_typecheck_command,

@@ -3,7 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from clogem.paths import state_dir
+from clogem.core.paths import state_dir
 
 
 def test_state_dir_is_isolated_from_real_home():

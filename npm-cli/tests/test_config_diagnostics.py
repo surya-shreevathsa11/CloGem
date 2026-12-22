@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from clogem.config_loader import diagnose_config_files, load_settings
+from clogem.core.config_loader import diagnose_config_files, load_settings
 from clogem.services.commands import handle_pre_pipeline_command
 from test_commands_roles import _ctx, _FakeConsole
 
@@ -175,7 +175,7 @@ def test_config_command_no_problems_block_when_clean(tmp_path: Path, monkeypatch
 
 
 def test_config_problem_lines_prefixed(tmp_path: Path) -> None:
-    from clogem.config_loader import config_problem_lines
+    from clogem.core.config_loader import config_problem_lines
 
     proj = _project(tmp_path)
     assert config_problem_lines(str(proj)) == []

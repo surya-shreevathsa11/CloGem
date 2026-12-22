@@ -1,6 +1,6 @@
 import pytest
 
-from clogem.sensitive_paths import EXCLUDED_DIR_NAMES, is_sensitive_relpath
+from clogem.context.sensitive_paths import EXCLUDED_DIR_NAMES, is_sensitive_relpath
 
 
 @pytest.mark.parametrize(
@@ -71,7 +71,7 @@ import sys
 
 import pytest
 
-from clogem.sensitive_paths import is_safe_source_file, is_within_repo
+from clogem.context.sensitive_paths import is_safe_source_file, is_within_repo
 
 _skip_win = pytest.mark.skipif(sys.platform == "win32", reason="symlinks")
 

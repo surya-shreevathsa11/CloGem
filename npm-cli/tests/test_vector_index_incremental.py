@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-import clogem.vector_index as vi
-from clogem.paths import repo_state_dir
-from clogem.vector_index import VectorIndex, VectorIndexConfig
+import clogem.context.vector_index as vi
+from clogem.core.paths import repo_state_dir
+from clogem.context.vector_index import VectorIndex, VectorIndexConfig
 
 
 class FakeEmbedder:

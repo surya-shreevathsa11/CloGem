@@ -7,9 +7,9 @@ import time
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from clogem.filelock import FileLock
-from clogem.paths import ensure_private_dir, repo_state_dir
-from clogem.sensitive_paths import (
+from clogem.core.filelock import FileLock
+from clogem.core.paths import ensure_private_dir, repo_state_dir
+from clogem.context.sensitive_paths import (
     EXCLUDED_DIR_NAMES,
     is_safe_source_file,
     is_sensitive_relpath,
@@ -592,7 +592,7 @@ def warm_vector_index(
     repo_root: str, *, rebuild: bool = False, allow_download: bool = False
 ) -> None:
     """Background-friendly index refresh; logs failures at debug only."""
-    from clogem.logging_utils import get_logger
+    from clogem.core.logging_utils import get_logger
 
     logger = get_logger(__name__)
     try:

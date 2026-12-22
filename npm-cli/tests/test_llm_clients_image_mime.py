@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from clogem.llm_clients import _guess_mime_type_for_image_path
+from clogem.providers.llm_clients import _guess_mime_type_for_image_path
 
 
 def test_guess_mime_type_for_jpg_image() -> None:

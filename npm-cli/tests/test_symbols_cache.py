@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from clogem import symbols
-from clogem.paths import repo_state_dir
-from clogem.symbols import (
+from clogem.context import symbols
+from clogem.core.paths import repo_state_dir
+from clogem.context.symbols import (
     CtagsStatus,
     SymbolIndex,
     TagMatch,

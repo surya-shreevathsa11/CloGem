@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, List, Optional, Sequence, Tuple, Union
 
-from clogem.paths import repo_state_dir, state_dir
+from clogem.core.paths import repo_state_dir, state_dir
 
 _PathLike = Union[str, "os.PathLike[str]"]
 

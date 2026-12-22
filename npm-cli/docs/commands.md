@@ -102,7 +102,7 @@ Plans are written to `.clogem/plan.md` and included in build prompts until they 
 
 ## Local execution commands
 
-Require user approval or `CLOGEM_ALLOW_LOCAL_COMMANDS=yes` (or god mode). Commands are validated against an allowlist (`command_policy.py`) and shell operators (`&&`, `|`, `;`, etc.) are rejected.
+Require user approval or `CLOGEM_ALLOW_LOCAL_COMMANDS=yes` (or god mode). Commands are validated against an allowlist (`safety/command_policy.py`) and shell operators (`&&`, `|`, `;`, etc.) are rejected.
 
 | Command | What it does | How to enable |
 |---------|-------------|---------------|

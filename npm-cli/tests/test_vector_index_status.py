@@ -15,13 +15,13 @@ def _home(tmp_path, monkeypatch):
 
 
 def _index_dir(repo):
-    from clogem.paths import repo_state_dir
+    from clogem.core.paths import repo_state_dir
 
     return repo_state_dir(repo) / "vector_db"
 
 
 def test_get_index_status_no_index(tmp_path):
-    from clogem.vector_index import get_index_status
+    from clogem.context.vector_index import get_index_status
 
     status = get_index_status(str(tmp_path))
     assert isinstance(status, dict)
@@ -33,7 +33,7 @@ def test_get_index_status_no_index(tmp_path):
 
 
 def test_get_index_status_with_manifest(tmp_path):
-    from clogem.vector_index import get_index_status
+    from clogem.context.vector_index import get_index_status
 
     index_dir = _index_dir(tmp_path)
     index_dir.mkdir(parents=True)
@@ -53,7 +53,7 @@ def test_get_index_status_with_manifest(tmp_path):
 
 
 def test_get_index_status_bad_manifest(tmp_path):
-    from clogem.vector_index import get_index_status
+    from clogem.context.vector_index import get_index_status
 
     index_dir = _index_dir(tmp_path)
     index_dir.mkdir(parents=True)
@@ -65,7 +65,7 @@ def test_get_index_status_bad_manifest(tmp_path):
 
 
 def test_get_index_status_deps_field(tmp_path):
-    from clogem.vector_index import get_index_status
+    from clogem.context.vector_index import get_index_status
 
     status = get_index_status(str(tmp_path))
     assert isinstance(status["deps_available"], bool)
@@ -74,14 +74,14 @@ def test_get_index_status_deps_field(tmp_path):
 
 def test_warm_vector_index_no_deps_does_not_raise(tmp_path):
     """warm_vector_index should silently fail when deps are unavailable."""
-    from clogem.vector_index import warm_vector_index
+    from clogem.context.vector_index import warm_vector_index
 
     # Should not raise even if lancedb/sentence-transformers are missing
     warm_vector_index(str(tmp_path))
 
 
 def test_get_index_status_new_keys_and_reason(tmp_path, monkeypatch):
-    import clogem.vector_index as vi
+    import clogem.context.vector_index as vi
 
     monkeypatch.setattr(vi, "_hf_model_cached", lambda name, rev: False)
     status = vi.get_index_status(str(tmp_path))
@@ -97,7 +97,7 @@ def test_get_index_status_no_reason_when_fine(tmp_path, monkeypatch):
     import sys
     import types
 
-    import clogem.vector_index as vi
+    import clogem.context.vector_index as vi
 
     monkeypatch.setattr(vi, "_hf_model_cached", lambda name, rev: True)
     monkeypatch.setitem(sys.modules, "lancedb", types.SimpleNamespace())

@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from clogem.config import Settings, _as_bool, _as_choice, _as_int
+from clogem.core.config import Settings, _as_bool, _as_choice, _as_int
 
 _PROFILE_NAMES = ("default", "fast", "thorough")
 

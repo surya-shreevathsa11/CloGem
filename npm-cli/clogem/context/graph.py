@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
-from clogem.sensitive_paths import is_safe_source_file
+from clogem.context.sensitive_paths import is_safe_source_file
 
 
 @dataclass(frozen=True)

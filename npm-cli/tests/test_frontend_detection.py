@@ -4,7 +4,7 @@ import importlib
 import pkgutil
 
 import clogem
-from clogem.frontend_detection import (
+from clogem.context.frontend_detection import (
     detect_frontend_heavy_task,
     detect_frontend_task,
 )
@@ -60,7 +60,7 @@ def test_frontend_context_without_rules_file_adds_nothing():
 def test_stitch_is_gone():
     names = {m.name for m in pkgutil.walk_packages(clogem.__path__, "clogem.")}
     assert not any("stitch" in n for n in names)
-    for mod in ("clogem.config", "clogem.services.contracts", "clogem.services.pipeline"):
+    for mod in ("clogem.core.config", "clogem.services.contracts", "clogem.services.pipeline"):
         text = importlib.import_module(mod).__file__
         with open(text, encoding="utf-8") as f:
             assert "stitch" not in f.read().lower(), mod

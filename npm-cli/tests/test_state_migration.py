@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from clogem.state_migration import migrate_legacy_state
+from clogem.state.state_migration import migrate_legacy_state
 
 
 def _legacy(tmp_path: Path):

@@ -2,11 +2,11 @@
 from dataclasses import dataclass
 from typing import List
 
-from clogem import artifacts as artifact_helpers
-from clogem.config import Settings
-from clogem.logging_utils import get_logger
-from clogem import prompts as prompt_defs
-from clogem.memory import MemoryStore
+from clogem.integrations import artifacts as artifact_helpers
+from clogem.core.config import Settings
+from clogem.core.logging_utils import get_logger
+from clogem.providers import prompts as prompt_defs
+from clogem.state.memory import MemoryStore
 from clogem.ui import (
     ACTIVITY_ACCENT,
     ACTIVITY_BAD,
@@ -71,11 +71,11 @@ async def async_main():
         Style = None  # type: ignore
         ColorDepth = None  # type: ignore
 
-    from clogem.session_journal import SessionJournal
+    from clogem.state.session_journal import SessionJournal
     from clogem.services.pdf_pipeline import PdfPipelineDeps, run_pdf_generation_pipeline, wants_pdf_handling
-    from clogem.write_safety import apply_unified_diff_safely, plan_safe_writes
-    from clogem.command_policy import ALLOWED_EXECUTABLES, validate_local_command_args
-    from clogem.llm_clients import (
+    from clogem.safety.write_safety import apply_unified_diff_safely, plan_safe_writes
+    from clogem.safety.command_policy import ALLOWED_EXECUTABLES, validate_local_command_args
+    from clogem.providers.llm_clients import (
         claude_generate,
         claude_generate_async,
         claude_stream_async,
@@ -92,7 +92,7 @@ async def async_main():
         grok_generate,
         grok_stream_async,
     )
-    from clogem.role_mapping import (
+    from clogem.providers.role_mapping import (
         explicit_role_names,
         fallback_default_grok,
         grok_provider_available,
@@ -109,7 +109,7 @@ async def async_main():
     )
     from clogem.services.research import conduct_multi_model_research, research_providers
     from clogem.services.routing import parse_session_directive
-    from clogem.visual_review import capture_frontend_screenshot
+    from clogem.integrations.visual_review import capture_frontend_screenshot
 
     _ap = argparse.ArgumentParser(
         prog="clogem",
@@ -253,7 +253,7 @@ async def async_main():
 
     _args = _ap.parse_args()
     if getattr(_args, "subcommand", None) == "cache":
-        from clogem.cache_admin import run_cache
+        from clogem.state.cache_admin import run_cache
 
         raise SystemExit(
             run_cache(
@@ -276,7 +276,7 @@ async def async_main():
     _claude_model = (_args.claude_model or os.environ.get("CLOGEM_CLAUDE_MODEL") or "").strip() or None
     _grok_model = (_args.grok_model or os.environ.get("CLOGEM_GROK_MODEL") or "").strip() or None
 
-    from clogem.config_loader import load_settings as _load_settings
+    from clogem.core.config_loader import load_settings as _load_settings
     _cli_overrides: dict = {}
     if getattr(_args, "validation_docker", False):
         _cli_overrides["validation_docker"] = True
@@ -349,7 +349,7 @@ async def async_main():
 
     console = Console()
 
-    from clogem.config_loader import config_problem_lines as _config_problem_lines
+    from clogem.core.config_loader import config_problem_lines as _config_problem_lines
 
     for _problem in _config_problem_lines(os.getcwd()):
         console.print(Text(_problem, style=LOG_WARN))
@@ -389,8 +389,8 @@ async def async_main():
 
     ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     AI_PATH = os.path.join(ROOT, ".ai")
-    from clogem.paths import ensure_private_dir, state_dir as _state_dir
-    from clogem.state_migration import migrate_legacy_state
+    from clogem.core.paths import ensure_private_dir, state_dir as _state_dir
+    from clogem.state.state_migration import migrate_legacy_state
 
     _state = _state_dir()
     ensure_private_dir(_state)
@@ -652,14 +652,14 @@ async def async_main():
                 injected_symbol = False
                 if symbol_index_enabled:
                     try:
-                        from clogem.symbols import SymbolIndex
+                        from clogem.context.symbols import SymbolIndex
 
                         sym_root = os.path.realpath(_repo_root())
                         symbol_index = symbol_index_caches.get(sym_root)
                         if symbol_index is None:
                             symbol_index = SymbolIndex(_repo_root())
                             symbol_index_caches[sym_root] = symbol_index
-                        from clogem.symbols import symbol_lookup_note
+                        from clogem.context.symbols import symbol_lookup_note
 
                         symbol_note = symbol_lookup_note(symbol_index)
                         res = symbol_index.resolve_symbol_to_snippet(
@@ -1521,7 +1521,7 @@ async def async_main():
 
         # Fast path: copy git-tracked files + session-written untracked extras.
         try:
-            from clogem.validation import copy_repo_to_sandbox_with_extras
+            from clogem.safety.validation import copy_repo_to_sandbox_with_extras
 
             ignore_prefixes = (
                 ("node_modules/", ".git/") if not include_node_modules else (".git/",)
@@ -1627,7 +1627,7 @@ async def async_main():
         Best-effort dependency install inside container so tests/lint can run.
         Returns a short feedback string (empty if nothing to do).
         """
-        from clogem.docker_validation import plan_docker_dependency_install
+        from clogem.safety.docker_validation import plan_docker_dependency_install
 
         py_image = os.environ.get("CLOGEM_DOCKER_PY_IMAGE", "python:3.12-slim").strip()
         node_image = (
@@ -1689,7 +1689,7 @@ async def async_main():
             combined_parts: List[str] = []
             ok = True
 
-            from clogem.docker_validation import normalize_repo_kind_for_docker
+            from clogem.safety.docker_validation import normalize_repo_kind_for_docker
 
             docker_family = normalize_repo_kind_for_docker(repo_kind)
             if docker_family == "node":
@@ -2685,7 +2685,7 @@ Return project edits as:
                         and not partial.startswith(".")
                     ):
                         try:
-                            from clogem.symbols import SymbolIndex
+                            from clogem.context.symbols import SymbolIndex
 
                             if symbol_index_box["idx"] is None:
                                 symbol_index_box["idx"] = SymbolIndex(
@@ -3156,11 +3156,11 @@ Return project edits as:
     except OSError:
         FRONTEND_RULES = ""
 
-    from clogem.turn_trace import begin_turn as _begin_turn, end_turn as _end_turn, stage as _stage, write_last_turn as _write_last_turn
+    from clogem.state.turn_trace import begin_turn as _begin_turn, end_turn as _end_turn, stage as _stage, write_last_turn as _write_last_turn
     from clogem.services.commands import handle_async_pipeline_command as _handle_async_commands
     from clogem.services.task_pipelines import run_task_pipelines as _run_task_pipelines
     from clogem.services.ci_fix_pipeline import fetch_ci_logs as _fetch_ci_logs
-    from clogem.mcp_context import gather_mcp_context as _gather_mcp_context
+    from clogem.context.mcp_context import gather_mcp_context as _gather_mcp_context
     from clogem.services.plan_pipeline import read_plan_block as _read_plan_block
 
     # --- Resume picker (shared by `clogem resume` and `/resume` command) ---
@@ -3245,7 +3245,7 @@ Return project edits as:
         _single_run_json_trace = bool(getattr(_args, "json_trace", False))
         if getattr(_args, "issue", None):
             session.linked_issue = int(_args.issue)
-            from clogem.git_workflow import fetch_issue_context as _fetch_issue
+            from clogem.integrations.git_workflow import fetch_issue_context as _fetch_issue
 
             _ok_iss, _iss_body = await asyncio.to_thread(
                 _fetch_issue, int(_args.issue)
@@ -3277,8 +3277,8 @@ Return project edits as:
     # Background vector index warmup (only for a real project root)
     if settings.vector_rag:
         try:
-            from clogem.vector_index import warm_vector_index as _warm_vector_index
-            from clogem.workspace import is_plausible_project_root
+            from clogem.context.vector_index import warm_vector_index as _warm_vector_index
+            from clogem.safety.workspace import is_plausible_project_root
 
             _warm_root = _repo_root()
             if is_plausible_project_root(_warm_root):
@@ -4148,7 +4148,7 @@ Return project edits as:
                     "off",
                     "disabled",
                 ):
-                    from clogem.git_context import build_recent_git_log_context
+                    from clogem.context.git_context import build_recent_git_log_context
 
                     abs_files: List[str] = []
                     for m in _AT_MENTION.finditer(task or ""):

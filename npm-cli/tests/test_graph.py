@@ -2,19 +2,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from clogem.graph import (
+from clogem.context.graph import (
     build_symbol_dependency_context_from_py_files,
     build_symbol_dependency_context_from_source_files,
     extract_js_imported_symbols,
     extract_python_imported_symbols,
 )
-from clogem.symbols import TagMatch, SymbolIndex
+from clogem.context.symbols import TagMatch, SymbolIndex
 
 
 def test_extract_python_imported_symbols_from_importfrom():
     src = """
-from clogem.symbols import SymbolIndex
-from clogem.task_intent import detect_pdf_generation_task as d
+from clogem.context.symbols import SymbolIndex
+from clogem.services.task_intent import detect_pdf_generation_task as d
 """
     out = extract_python_imported_symbols(src)
     names = {o.symbol for o in out}
@@ -56,12 +56,12 @@ def test_build_symbol_dependency_context_prefers_imported_module_path(tmp_path: 
         encoding="utf-8",
     )
 
-    # Create a python file that imports from clogem.symbols
+    # Create a python file that imports from clogem.context.symbols
     use = repo / "use.py"
     use.write_text(
         "\n".join(
             [
-                "from clogem.symbols import SymbolIndex",
+                "from clogem.context.symbols import SymbolIndex",
                 "",
                 "def x():",
                 "    return SymbolIndex()",

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from clogem.config import Settings
-from clogem.config_loader import (
+from clogem.core.config import Settings
+from clogem.core.config_loader import (
     apply_profile_preset,
     load_settings,
     resolve_vector_rag_from_env,

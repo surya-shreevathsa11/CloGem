@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader
 
-from clogem.pdf_tools import generate_pdf_from_text
+from clogem.integrations.pdf_tools import generate_pdf_from_text
 
 
 def test_generate_pdf_from_text_creates_file(tmp_path: Path):
@@ -29,7 +29,7 @@ def test_generate_pdf_rejects_empty_text(tmp_path: Path):
 
 
 def test_pdf_output_dir_env_is_honoured(tmp_path: Path, monkeypatch):
-    from clogem.pdf_tools import pdf_path_for_text_request
+    from clogem.integrations.pdf_tools import pdf_path_for_text_request
 
     out_dir = tmp_path / "made" / "pdfs"
     monkeypatch.setenv("CLOGEM_PDF_OUTPUT_DIR", str(out_dir))
@@ -42,7 +42,7 @@ def test_pdf_output_dir_env_is_honoured(tmp_path: Path, monkeypatch):
 
 
 def test_pdf_output_dir_expands_user(tmp_path: Path, monkeypatch):
-    from clogem.pdf_tools import pdf_path_for_text_request
+    from clogem.integrations.pdf_tools import pdf_path_for_text_request
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
@@ -52,7 +52,7 @@ def test_pdf_output_dir_expands_user(tmp_path: Path, monkeypatch):
 
 
 def test_pdf_output_dir_unset_or_blank_keeps_cwd(tmp_path: Path, monkeypatch):
-    from clogem.pdf_tools import pdf_path_for_text_request
+    from clogem.integrations.pdf_tools import pdf_path_for_text_request
 
     monkeypatch.setenv("CLOGEM_PDF_OUTPUT_DIR", "   ")
     final, _ = pdf_path_for_text_request(str(tmp_path), None)
@@ -63,7 +63,7 @@ def test_pdf_output_dir_unset_or_blank_keeps_cwd(tmp_path: Path, monkeypatch):
 
 
 def test_pdf_output_dir_absolute_request_unchanged(tmp_path: Path, monkeypatch):
-    from clogem.pdf_tools import pdf_path_for_text_request
+    from clogem.integrations.pdf_tools import pdf_path_for_text_request
 
     monkeypatch.setenv("CLOGEM_PDF_OUTPUT_DIR", str(tmp_path / "other"))
     target = tmp_path / "abs" / "x.pdf"

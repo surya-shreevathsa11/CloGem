@@ -11,8 +11,8 @@ import tempfile
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from clogem.logging_utils import get_logger
-from clogem.paths import ensure_private_dir, repo_state_dir
+from clogem.core.logging_utils import get_logger
+from clogem.core.paths import ensure_private_dir, repo_state_dir
 
 logger = get_logger(__name__)
 

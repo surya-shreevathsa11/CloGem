@@ -57,25 +57,43 @@ pre-commit run --all-files
 
 ```
 clogem/
-├── cli.py              # Main REPL and orchestration (monolith — decomposition planned)
-├── llm_clients.py      # OpenAI + Google GenAI SDK wrappers
-├── services/
-│   ├── routing.py      # /build runs the pipeline; other turns stay conversation
-│   ├── pipeline.py     # Build pipeline orchestration, frontend rules, RAG
-│   └── commands.py     # Slash command dispatch
-├── frontend_detection.py # Frontend task detection heuristics
-├── graph.py            # Python AST import analysis for symbol deps
-├── symbols.py          # ctags-based symbol resolution
-├── repo_awareness.py   # Auto repo context for build prompts
-├── vector_index.py     # LanceDB semantic retrieval (optional)
-├── validation.py       # Sandbox test/lint/typecheck execution
-├── mcp_plugins.py      # Generic MCP plugin client
-├── command_policy.py   # /run command allowlist
-├── git_context.py      # Git operations
-├── pdf_tools.py        # PDF generation
-├── task_intent.py      # Task type detection
-├── visual_review.py    # Playwright screenshot + Gemini Vision
-└── write_safety.py     # File write safety checks
+├── cli.py                  # Main REPL and orchestration (monolith — decomposition planned)
+├── ui.py                   # Terminal UI helpers
+├── core/                   # config.py, config_loader.py, paths.py, logging_utils.py, redact.py, filelock.py
+├── providers/
+│   ├── llm_clients.py      # OpenAI + Google GenAI SDK wrappers
+│   ├── role_mapping.py     # Role to model/backend mapping
+│   └── prompts.py          # Prompt templates
+├── context/
+│   ├── frontend_detection.py # Frontend task detection heuristics
+│   ├── graph.py            # Python AST import analysis for symbol deps
+│   ├── symbols.py          # ctags-based symbol resolution
+│   ├── repo_awareness.py   # Auto repo context for build prompts
+│   ├── vector_index.py     # LanceDB semantic retrieval (optional)
+│   ├── git_context.py      # Git operations
+│   ├── mcp_context.py      # MCP-sourced context
+│   └── sensitive_paths.py  # Sensitive path detection
+├── state/                  # memory.py, session_journal.py, turn_trace.py, state_migration.py, cache_admin.py
+├── safety/
+│   ├── validation.py       # Sandbox test/lint/typecheck execution
+│   ├── docker_validation.py # Docker sandbox validation
+│   ├── command_policy.py   # /run command allowlist
+│   ├── workspace.py        # Workspace boundaries
+│   └── write_safety.py     # File write safety checks
+├── integrations/
+│   ├── mcp_plugins.py      # Generic MCP plugin client
+│   ├── git_workflow.py     # Branch/PR workflow helpers
+│   ├── pdf_tools.py        # PDF generation
+│   ├── visual_review.py    # Playwright screenshot + Gemini Vision
+│   └── artifacts.py        # Artifact helpers
+├── runtime/
+│   └── session.py          # Session runtime
+└── services/
+    ├── routing.py          # /build runs the pipeline; other turns stay conversation
+    ├── pipeline.py         # Build pipeline orchestration, frontend rules, RAG
+    ├── commands.py         # Slash command dispatch
+    ├── task_intent.py      # Task type detection
+    └── ...                 # plan/ci_fix/pdf/task pipelines, research, setup_wizard, contracts
 ```
 
 ## HARD RULE: Opus Never Codes
@@ -272,7 +290,7 @@ Closes #3
 refactor(cli): extract validation logic into validation module
 
 Move _run_validation_suite, _run_validation_suite_docker, and related
-helpers from cli.py into clogem/validation.py as the first step of
+helpers from cli.py into clogem/safety/validation.py as the first step of
 cli.py decomposition.
 
 Refs #6
@@ -301,7 +319,7 @@ Refs #6
 - When adding new features: log failures at debug level, keep fallback behavior
 
 ### LLM Client Usage
-- `llm_clients.py` provides sync + async wrappers for OpenAI and Gemini
+- `providers/llm_clients.py` provides sync + async wrappers for OpenAI and Gemini
 - SDK-first with CLI fallback (`CLOGEM_CODEX_BACKEND=auto|sdk|cli`)
 - Both sync and async variants available
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from clogem.config import Settings
+from clogem.core.config import Settings
 
 
 def test_settings_from_env_parses_booleans_and_ints(monkeypatch) -> None:
