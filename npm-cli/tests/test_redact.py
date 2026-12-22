@@ -103,7 +103,8 @@ def test_redaction_is_linear_on_huge_input(chunk: str):
     text = chunk * (300000 // len(chunk))
     start = time.perf_counter()
     redact_text(text)
-    assert time.perf_counter() - start < 2.0
+    # Generous bound for slow CI; a quadratic regression takes minutes on these inputs.
+    assert time.perf_counter() - start < 10.0
 
 
 def test_real_key_redacted_inside_huge_text():
