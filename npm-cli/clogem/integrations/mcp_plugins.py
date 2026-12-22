@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -9,10 +10,11 @@ import subprocess
 import threading
 import time
 import queue
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from clogem.core.config import Settings
+from clogem.safety.child_env import mcp_plugin_env
 
 
 @dataclass
@@ -22,6 +24,8 @@ class MCPPluginSpec:
     args: List[str]
     env: Dict[str, str]
     timeout_sec: int = 60
+    # Names of variables to copy from Clogem's own environment (secrets are otherwise withheld).
+    env_pass: List[str] = field(default_factory=list)
 
 
 def _frame(body: bytes) -> bytes:
@@ -106,7 +110,11 @@ def _load_specs_from_env() -> Dict[str, MCPPluginSpec]:
         if not isinstance(env, dict):
             env = {}
         timeout = int(cfg.get("timeout_sec", 60))
-        out[name] = MCPPluginSpec(name, cmd, args, {str(k): str(v) for k, v in env.items()}, timeout)
+        raw_pass = cfg.get("env_pass", [])
+        env_pass = [str(x).strip() for x in raw_pass if str(x).strip()] if isinstance(raw_pass, list) else []
+        out[name] = MCPPluginSpec(
+            name, cmd, args, {str(k): str(v) for k, v in env.items()}, timeout, env_pass
+        )
     return out
 
 
@@ -127,7 +135,11 @@ def _load_builtin_specs() -> Dict[str, MCPPluginSpec]:
         args_raw = (os.environ.get(k_args) or "").strip()
         args = shlex.split(args_raw, posix=os.name != "nt") if args_raw else []
         timeout = max(20, int(settings.mcp_timeout_sec))
-        out[name] = MCPPluginSpec(name=name, cmd=cmd, args=args, env={}, timeout_sec=timeout)
+        pass_raw = os.environ.get(f"CLOGEM_MCP_{name.upper()}_ENV") or ""
+        env_pass = [x.strip() for x in pass_raw.replace(",", " ").split() if x.strip()]
+        out[name] = MCPPluginSpec(
+            name=name, cmd=cmd, args=args, env={}, timeout_sec=timeout, env_pass=env_pass
+        )
     return out
 
 
@@ -138,11 +150,57 @@ def load_registry() -> Dict[str, MCPPluginSpec]:
     return reg
 
 
+def command_hash(spec: MCPPluginSpec) -> str:
+    """Identity of what would run: command, arguments and which variables it receives.
+
+    Variable values are left out so rotating a token does not ask for trust again.
+    """
+    payload = json.dumps(
+        [spec.cmd, list(spec.args), sorted(spec.env or {}), sorted(spec.env_pass or [])],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _trust_store():
+    from clogem.core.paths import state_dir
+    from clogem.state.trust import TrustStore
+
+    return TrustStore(os.path.join(str(state_dir()), "trust.json"))
+
+
+def is_trusted(spec: MCPPluginSpec) -> bool:
+    try:
+        return _trust_store().is_mcp_trusted(spec.name, command_hash(spec))
+    except OSError:
+        return False
+
+
+def trust_plugin(spec: MCPPluginSpec) -> None:
+    _trust_store().trust_mcp(spec.name, command_hash(spec))
+
+
+def unpinned_warning(spec: MCPPluginSpec) -> str:
+    """A note when the plugin downloads whatever the newest version is each time it starts."""
+    base = os.path.basename(spec.cmd).lower()
+    if base in ("npx", "npx.cmd", "pnpx", "bunx", "uvx"):
+        pkgs = [a for a in spec.args if not a.startswith("-")]
+        if pkgs and not re.search(r"@[^/@]*\d", pkgs[0].lstrip("@")):
+            return f"{spec.cmd} fetches the latest {pkgs[0]} on every start; pin a version (name@1.2.3)."
+    return ""
+
+
+def _untrusted_message(name: str) -> str:
+    return (
+        f"MCP plugin '{name}' is not trusted. Check its command with /mcp/plugins, then run "
+        f"/mcp/trust {name} to allow it."
+    )
+
+
 def _start_plugin(spec: MCPPluginSpec) -> Tuple[Optional[subprocess.Popen], str]:
     if not shutil.which(spec.cmd) and not os.path.isfile(spec.cmd):
         return None, f"command not found: {spec.cmd}"
-    env = os.environ.copy()
-    env.update(spec.env or {})
+    env = mcp_plugin_env(spec.env, spec.env_pass)
     try:
         proc = subprocess.Popen(
             [spec.cmd] + list(spec.args),
@@ -241,6 +299,8 @@ def list_tools(plugin_name: str) -> Tuple[bool, str]:
     spec = reg.get(plugin_name)
     if not spec:
         return False, f"Unknown plugin: {plugin_name}"
+    if not is_trusted(spec):
+        return False, _untrusted_message(plugin_name)
     proc, err = _start_plugin(spec)
     if not proc:
         return False, err
@@ -268,6 +328,8 @@ def call_tool(plugin_name: str, tool_name: str, args_obj: Dict[str, Any]) -> Tup
     spec = reg.get(plugin_name)
     if not spec:
         return False, f"Unknown plugin: {plugin_name}"
+    if not is_trusted(spec):
+        return False, _untrusted_message(plugin_name)
     proc, err = _start_plugin(spec)
     if not proc:
         return False, err
