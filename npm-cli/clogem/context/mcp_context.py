@@ -24,13 +24,13 @@ def gather_mcp_context(task: str, settings: Any) -> str:
     Heuristic MCP context for BUILD (v1 — no extra LLM call).
     Returns a prompt block or empty string.
     """
-    from clogem.logging_utils import get_logger
+    from clogem.core.logging_utils import get_logger
 
     logger = get_logger(__name__)
     parts: List[str] = []
 
     try:
-        from clogem.mcp_plugins import call_tool, list_plugins
+        from clogem.integrations.mcp_plugins import call_tool, list_plugins
     except Exception:
         return ""
 

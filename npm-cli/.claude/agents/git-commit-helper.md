@@ -93,7 +93,7 @@ Closes #9
 refactor(cli): extract validation logic into validation module
 
 Move _run_validation_suite, _run_validation_suite_docker, and related
-helpers from cli.py into clogem/validation.py as the first step of
+helpers from cli.py into clogem/safety/validation.py as the first step of
 cli.py decomposition.
 
 Refs #6

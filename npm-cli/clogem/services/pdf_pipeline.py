@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from clogem.task_intent import detect_pdf_generation_task
+from clogem.services.task_intent import detect_pdf_generation_task
 
 
 def wants_pdf_handling(task: str) -> bool:
@@ -103,8 +103,8 @@ async def run_pdf_generation_pipeline(task: str, deps: PdfPipelineDeps) -> bool:
     Returns False only if this task is not a PDF request (shouldn't normally happen
     since callers check wants_pdf_handling first).
     """
-    from clogem.pdf_tools import generate_pdf_from_text, pdf_path_for_text_request
-    from clogem.prompts import build_pdf_gemini_draft_prompt, build_pdf_reviewer_prompt
+    from clogem.integrations.pdf_tools import generate_pdf_from_text, pdf_path_for_text_request
+    from clogem.providers.prompts import build_pdf_gemini_draft_prompt, build_pdf_reviewer_prompt
 
     console = deps.console
     Text = deps.Text
@@ -130,7 +130,7 @@ async def run_pdf_generation_pipeline(task: str, deps: PdfPipelineDeps) -> bool:
         user_request = task.strip()
 
     # --- Validate write path early ---
-    from clogem.pdf_tools import pdf_path_for_text_request  # noqa: F811
+    from clogem.integrations.pdf_tools import pdf_path_for_text_request  # noqa: F811
 
     final_path, display_name = pdf_path_for_text_request(deps.cwd, desired_out)
     roots = list(deps._mention_roots_list())

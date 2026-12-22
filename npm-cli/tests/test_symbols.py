@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from clogem.symbols import TagMatch, SymbolIndex
+from clogem.context.symbols import TagMatch, SymbolIndex
 
 
 def test_resolve_symbol_snippet(tmp_path: Path):
@@ -152,7 +152,7 @@ def test_symbols_fuzzy_search_finds_out_of_order_letters():
 def test_symbol_lookup_note_variants():
     from types import SimpleNamespace
 
-    from clogem.symbols import symbol_lookup_note
+    from clogem.context.symbols import symbol_lookup_note
 
     ok = SimpleNamespace(unavailable_reason=None, ensure_built=lambda: [])
     assert symbol_lookup_note(ok) == ""

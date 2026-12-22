@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
-from clogem.sensitive_paths import (
+from clogem.context.sensitive_paths import (
     EXCLUDED_DIR_NAMES,
     is_safe_source_file,
     is_sensitive_relpath,

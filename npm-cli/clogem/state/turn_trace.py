@@ -9,8 +9,8 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterator, List, Optional
 
-from clogem.paths import ensure_project_clogem_dir
-from clogem.redact import redact_text
+from clogem.core.paths import ensure_project_clogem_dir
+from clogem.core.redact import redact_text
 
 
 @dataclass

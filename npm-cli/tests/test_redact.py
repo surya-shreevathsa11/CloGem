@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from clogem.redact import redact_text
+from clogem.core.redact import redact_text
 
 PEM = (
     "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc123\nxyz789\n-----END RSA PRIVATE KEY-----"

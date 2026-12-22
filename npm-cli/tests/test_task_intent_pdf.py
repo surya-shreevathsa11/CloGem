@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from clogem.task_intent import detect_pdf_generation_task
+from clogem.services.task_intent import detect_pdf_generation_task
 
 
 @pytest.mark.parametrize(

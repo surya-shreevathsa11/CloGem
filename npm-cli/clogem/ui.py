@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from clogem.logging_utils import get_logger
+from clogem.core.logging_utils import get_logger
 
 logger = get_logger(__name__)
 

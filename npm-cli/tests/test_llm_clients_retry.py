@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from clogem.llm_clients import (
+from clogem.providers.llm_clients import (
     LLMResult,
     _is_retryable_error,
     _run_with_retries,
@@ -12,8 +12,8 @@ from clogem.llm_clients import (
 
 def test_run_with_retries_retries_transient_error(monkeypatch):
     monkeypatch.setenv("CLOGEM_LLM_MAX_RETRIES", "2")
-    monkeypatch.setattr("clogem.llm_clients.time.sleep", lambda _s: None)
-    monkeypatch.setattr("clogem.llm_clients.random.uniform", lambda _a, _b: 0.0)
+    monkeypatch.setattr("clogem.providers.llm_clients.time.sleep", lambda _s: None)
+    monkeypatch.setattr("clogem.providers.llm_clients.random.uniform", lambda _a, _b: 0.0)
 
     attempts = {"n": 0}
 
@@ -48,8 +48,8 @@ def test_run_with_retries_async_retries(monkeypatch):
     async def _no_sleep(_s: float) -> None:
         return None
 
-    monkeypatch.setattr("clogem.llm_clients.asyncio.sleep", _no_sleep)
-    monkeypatch.setattr("clogem.llm_clients.random.uniform", lambda _a, _b: 0.0)
+    monkeypatch.setattr("clogem.providers.llm_clients.asyncio.sleep", _no_sleep)
+    monkeypatch.setattr("clogem.providers.llm_clients.random.uniform", lambda _a, _b: 0.0)
 
     attempts = {"n": 0}
 

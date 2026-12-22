@@ -12,7 +12,7 @@ import queue
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from clogem.config import Settings
+from clogem.core.config import Settings
 
 
 @dataclass

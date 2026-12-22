@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from clogem import cache_admin
-from clogem.cache_admin import StoreInfo, cache_clear, cache_status
-from clogem.paths import repo_state_dir, state_dir
+from clogem.state import cache_admin
+from clogem.state.cache_admin import StoreInfo, cache_clear, cache_status
+from clogem.core.paths import repo_state_dir, state_dir
 
 
 @pytest.fixture

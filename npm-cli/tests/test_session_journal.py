@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from clogem.session_journal import SessionJournal, SessionRecord, TurnRecord
+from clogem.state.session_journal import SessionJournal, SessionRecord, TurnRecord
 
 
 # ---------------------------------------------------------------------------
@@ -397,7 +397,7 @@ def test_concurrent_close_processes_lose_no_records(tmp_path):
     _close_session(path, "seed")
     code = (
         "import os, sys\n"
-        "from clogem.session_journal import SessionJournal\n"
+        "from clogem.state.session_journal import SessionJournal\n"
         "path, tag = sys.argv[1:3]\n"
         "j = SessionJournal(os.path.dirname(path), path=path)\n"
         "j.begin_session()\n"
@@ -422,7 +422,7 @@ def test_close_lock_file_is_private(tmp_path):
 
 
 def test_close_appends_even_if_lock_times_out(tmp_path, monkeypatch):
-    import clogem.session_journal as sj
+    import clogem.state.session_journal as sj
 
     class Boom:
         def __init__(self, *a, **k):

@@ -149,7 +149,15 @@ ai_automation/
 │
 ├── clogem/
 │   ├── cli.py
-│   ├── frontend_detection.py
+│   ├── ui.py
+│   ├── core/
+│   ├── providers/
+│   ├── context/        # includes frontend_detection.py
+│   ├── state/
+│   ├── safety/
+│   ├── integrations/
+│   ├── runtime/
+│   ├── services/
 │   └── __init__.py
 ├── tests/
 │   └── test_frontend_detection.py

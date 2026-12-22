@@ -243,7 +243,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         if sources:
             console.print(Text(f"Sources: {', '.join(sources)}", style=MUTED))
             console.print()
-        from clogem.config_loader import diagnose_config_files
+        from clogem.core.config_loader import diagnose_config_files
 
         problems = diagnose_config_files(os.getcwd())
         if problems:
@@ -538,7 +538,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         return True, False
 
     if task.startswith("/mcp/plugins"):
-        from clogem.mcp_plugins import list_plugins
+        from clogem.integrations.mcp_plugins import list_plugins
 
         names = list_plugins()
         section_rule("MCP plugins")
@@ -563,7 +563,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
         if not rest:
             console.print(Text("Usage: /mcp/tools <plugin>", style=MUTED))
             return True, False
-        from clogem.mcp_plugins import list_tools
+        from clogem.integrations.mcp_plugins import list_tools
 
         ok, out = list_tools(rest)
         section_rule(f"MCP tools: {rest}")
@@ -599,7 +599,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             except json.JSONDecodeError:
                 console.print(Text("Invalid json-args JSON.", style=LOG_WARN))
                 return True, False
-        from clogem.mcp_plugins import call_tool
+        from clogem.integrations.mcp_plugins import call_tool
 
         ok, out = call_tool(plugin, tool, args_obj)
         section_rule(f"MCP call: {plugin}.{tool}")
@@ -617,7 +617,7 @@ def handle_pre_pipeline_command(task: str, ctx: CommandContext) -> Tuple[bool, b
             console.print(Text("Usage: /rag/search <query>", style=MUTED))
             return True, False
         try:
-            from clogem.vector_index import VectorIndexConfig, semantic_search_repo_ex
+            from clogem.context.vector_index import VectorIndexConfig, semantic_search_repo_ex
 
             rows, reason = semantic_search_repo_ex(
                 repo_root=ctx._repo_root(),
@@ -704,7 +704,7 @@ async def handle_async_pipeline_command(
     settings = ctx.settings
 
     if task.strip().lower() == "/diff":
-        from clogem.git_workflow import git_diff_written
+        from clogem.integrations.git_workflow import git_diff_written
 
         written = list(session.written_files) if session is not None else []
         rc, out, err = git_diff_written(repo_root, written)
@@ -717,7 +717,7 @@ async def handle_async_pipeline_command(
         return True, False
 
     if task.strip().lower().startswith("/branch "):
-        from clogem.git_workflow import create_branch
+        from clogem.integrations.git_workflow import create_branch
 
         name = task.strip()[len("/branch "):].strip()
         if not name:
@@ -729,7 +729,7 @@ async def handle_async_pipeline_command(
         return True, False
 
     if task.strip().lower() == "/commit":
-        from clogem.git_workflow import git_diff_written, git_commit
+        from clogem.integrations.git_workflow import git_diff_written, git_commit
 
         if run_role is None:
             console.print(Text("/commit requires run_role to be wired.", style=LOG_WARN))
@@ -778,7 +778,7 @@ async def handle_async_pipeline_command(
         return True, False
 
     if task.strip().lower() == "/pr":
-        from clogem.git_workflow import create_pull_request
+        from clogem.integrations.git_workflow import create_pull_request
 
         if run_role is None:
             console.print(Text("/pr requires run_role to be wired.", style=LOG_WARN))
@@ -829,7 +829,7 @@ async def handle_async_pipeline_command(
         return handled, False
 
     if task.strip().lower() == "/rag/status":
-        from clogem.vector_index import get_index_status
+        from clogem.context.vector_index import get_index_status
 
         status = get_index_status(repo_root)
         section_rule("RAG / vector index status")

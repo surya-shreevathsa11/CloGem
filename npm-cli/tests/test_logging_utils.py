@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from clogem.logging_utils import debug_enabled, get_logger
+from clogem.core.logging_utils import debug_enabled, get_logger
 
 
 def test_debug_enabled_from_clogem_env(monkeypatch) -> None:

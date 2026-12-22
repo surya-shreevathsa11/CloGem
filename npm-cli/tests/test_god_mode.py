@@ -5,14 +5,14 @@ import os
 
 def test_god_mode_setting_from_env(monkeypatch):
     monkeypatch.setenv("CLOGEM_GOD_MODE", "1")
-    from clogem.config import Settings
+    from clogem.core.config import Settings
     s = Settings.from_env()
     assert s.god_mode is True
 
 
 def test_god_mode_off_by_default(monkeypatch):
     monkeypatch.delenv("CLOGEM_GOD_MODE", raising=False)
-    from clogem.config import Settings
+    from clogem.core.config import Settings
     s = Settings.from_env()
     assert s.god_mode is False
 
@@ -20,14 +20,14 @@ def test_god_mode_off_by_default(monkeypatch):
 def test_god_mode_false_values(monkeypatch):
     for val in ("0", "false", "no", "off"):
         monkeypatch.setenv("CLOGEM_GOD_MODE", val)
-        from clogem.config import Settings
+        from clogem.core.config import Settings
         s = Settings.from_env()
         assert s.god_mode is False
 
 
 def test_god_mode_pre_grants_auto_permissions(monkeypatch):
     """When god_mode=True, auto_permissions and run_permissions should be pre-granted."""
-    from clogem.config import Settings
+    from clogem.core.config import Settings
 
     # Simulate what async_main does: initialise permission dicts from god_mode flag.
     s = Settings(god_mode=True)
@@ -39,7 +39,7 @@ def test_god_mode_pre_grants_auto_permissions(monkeypatch):
 
 
 def test_normal_mode_permissions_start_unset():
-    from clogem.config import Settings
+    from clogem.core.config import Settings
 
     s = Settings(god_mode=False)
     auto_permissions: dict = {"granted": True if s.god_mode else None}
@@ -67,7 +67,7 @@ def test_god_mode_main_sets_env_var(monkeypatch):
 
 def test_god_mode_session_run_auto_yes(monkeypatch):
     """God mode sets run_auto_yes=True on the session."""
-    from clogem.config import Settings
+    from clogem.core.config import Settings
     from clogem.runtime.session import SessionState
 
     s = Settings(god_mode=True)
@@ -117,6 +117,6 @@ def test_god_mode_in_toml_via_config_loader(tmp_path, monkeypatch):
 
     monkeypatch.delenv("CLOGEM_GOD_MODE", raising=False)
 
-    from clogem.config_loader import load_settings
+    from clogem.core.config_loader import load_settings
     s, sources = load_settings(cwd=str(tmp_path))
     assert s.god_mode is True

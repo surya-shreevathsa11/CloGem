@@ -4,7 +4,7 @@ import os
 import time
 from typing import Any, Awaitable, Callable, Optional, Tuple
 
-from clogem.paths import ensure_project_clogem_dir
+from clogem.core.paths import ensure_project_clogem_dir
 
 PLAN_FILENAME = "plan.md"
 PLAN_DIRNAME = ".clogem"
@@ -92,7 +92,7 @@ async def run_plan_slash_command(
     else:
         return False
 
-    from clogem import prompts as prompt_defs
+    from clogem.providers import prompts as prompt_defs
 
     prompt = (
         "You are the planner for Clogem. Write a concise implementation plan in markdown.\n"

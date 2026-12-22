@@ -5,8 +5,8 @@ import shutil
 from pathlib import Path
 from typing import List, Union
 
-from clogem.logging_utils import get_logger
-from clogem.paths import ensure_private_dir
+from clogem.core.logging_utils import get_logger
+from clogem.core.paths import ensure_private_dir
 
 _log = get_logger(__name__)
 

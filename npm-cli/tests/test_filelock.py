@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from clogem.filelock import FileLock
+from clogem.core.filelock import FileLock
 
 
 def test_mutual_exclusion_across_threads(tmp_path):
@@ -46,7 +46,7 @@ def test_released_on_exception(tmp_path):
 
 
 def test_excl_fallback_and_stale_cleanup(tmp_path, monkeypatch):
-    import clogem.filelock as fl
+    import clogem.core.filelock as fl
 
     monkeypatch.setattr(fl, "_HAS_FCNTL", False)
     path = tmp_path / "y.lock"
@@ -64,7 +64,7 @@ def test_excl_fallback_and_stale_cleanup(tmp_path, monkeypatch):
 
 
 def test_excl_fallback_sleeps_when_mtime_fails(tmp_path, monkeypatch):
-    import clogem.filelock as fl
+    import clogem.core.filelock as fl
 
     monkeypatch.setattr(fl, "_HAS_FCNTL", False)
     path = tmp_path / "z.lock"

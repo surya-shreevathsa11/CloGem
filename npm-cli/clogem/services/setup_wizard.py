@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
-from clogem.paths import data_root
+from clogem.core.paths import data_root
 
 BEGIN = "# >>> clogem setup >>>"
 END = "# <<< clogem setup <<<"

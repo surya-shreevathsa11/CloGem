@@ -8,8 +8,8 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
-from clogem.filelock import FileLock
-from clogem.redact import redact_text
+from clogem.core.filelock import FileLock
+from clogem.core.redact import redact_text
 
 
 _DEFAULT_JOURNAL_PATH = ".clogem/session-history.jsonl"

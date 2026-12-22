@@ -48,7 +48,7 @@ def test_openai_stream_async_yields_chunks(monkeypatch):
     import openai
     monkeypatch.setattr(openai, "AsyncOpenAI", _AsyncOpenAI)
 
-    from clogem.llm_clients import openai_stream_async
+    from clogem.providers.llm_clients import openai_stream_async
 
     result = _collect(openai_stream_async("q", "gpt-4.1-mini", timeout_sec=10))
     assert result == ["Hello", ", world"]
@@ -83,7 +83,7 @@ def test_openai_stream_async_skips_empty_deltas(monkeypatch):
     import openai
     monkeypatch.setattr(openai, "AsyncOpenAI", _AsyncOpenAI)
 
-    from clogem.llm_clients import openai_stream_async
+    from clogem.providers.llm_clients import openai_stream_async
 
     result = _collect(openai_stream_async("q", "gpt-4.1-mini"))
     assert result == ["OK"]
@@ -100,7 +100,7 @@ def test_openai_stream_async_raises_on_import_failure(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", _block)
 
-    from clogem.llm_clients import openai_stream_async
+    from clogem.providers.llm_clients import openai_stream_async
 
     async def _run():
         collected = []
@@ -135,7 +135,7 @@ def test_gemini_stream_async_yields_chunks(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(google.genai, "Client", lambda *a, **k: _Client())
 
-    from clogem.llm_clients import gemini_stream_async
+    from clogem.providers.llm_clients import gemini_stream_async
 
     result = _collect(gemini_stream_async("q", "gemini-2.5-flash", timeout_sec=10))
     assert result == text_chunks
@@ -156,7 +156,7 @@ def test_gemini_stream_async_skips_empty_text(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(google.genai, "Client", lambda *a, **k: _Client())
 
-    from clogem.llm_clients import gemini_stream_async
+    from clogem.providers.llm_clients import gemini_stream_async
 
     result = _collect(gemini_stream_async("q", "gemini-2.5-flash"))
     assert result == ["OK"]
@@ -199,7 +199,7 @@ def test_claude_stream_async_yields_chunks(monkeypatch):
     import anthropic
     monkeypatch.setattr(anthropic, "AsyncAnthropic", _AsyncAnthropic)
 
-    from clogem.llm_clients import claude_stream_async
+    from clogem.providers.llm_clients import claude_stream_async
 
     result = _collect(claude_stream_async("q", "claude-sonnet-4-6", timeout_sec=10))
     assert result == text_parts
@@ -237,7 +237,7 @@ def test_claude_stream_async_skips_empty_text(monkeypatch):
     import anthropic
     monkeypatch.setattr(anthropic, "AsyncAnthropic", _AsyncAnthropic)
 
-    from clogem.llm_clients import claude_stream_async
+    from clogem.providers.llm_clients import claude_stream_async
 
     result = _collect(claude_stream_async("q", "claude-sonnet-4-6"))
     assert result == ["OK"]

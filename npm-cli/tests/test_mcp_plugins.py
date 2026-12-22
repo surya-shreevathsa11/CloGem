@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from clogem.mcp_plugins import _read_one_message, load_registry
+from clogem.integrations.mcp_plugins import _read_one_message, load_registry
 
 
 def test_mcp_registry_from_json_env(monkeypatch):

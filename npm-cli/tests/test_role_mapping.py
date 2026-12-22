@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from clogem.role_mapping import (
+from clogem.providers.role_mapping import (
     DEFAULT_ROLE_PROVIDER_MAP,
     explicit_role_names,
     fallback_default_grok,
@@ -63,11 +63,11 @@ def test_fallback_default_grok_uses_codex_when_not_explicit() -> None:
 def test_grok_provider_available_via_cli_or_key(monkeypatch) -> None:
     monkeypatch.delenv("XAI_API_KEY", raising=False)
     monkeypatch.delenv("CLOGEM_GROK_CMD", raising=False)
-    monkeypatch.setattr("clogem.role_mapping.shutil.which", lambda _exe: None)
+    monkeypatch.setattr("clogem.providers.role_mapping.shutil.which", lambda _exe: None)
     assert grok_provider_available() is False
-    monkeypatch.setattr("clogem.role_mapping.shutil.which", lambda exe: "/home/user/.grok/bin/grok" if exe == "grok" else None)
+    monkeypatch.setattr("clogem.providers.role_mapping.shutil.which", lambda exe: "/home/user/.grok/bin/grok" if exe == "grok" else None)
     assert grok_provider_available() is True
-    monkeypatch.setattr("clogem.role_mapping.shutil.which", lambda _exe: None)
+    monkeypatch.setattr("clogem.providers.role_mapping.shutil.which", lambda _exe: None)
     monkeypatch.setenv("XAI_API_KEY", "xai-test")
     assert grok_provider_available() is True
 

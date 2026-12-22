@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from clogem.llm_clients import grok_generate
+from clogem.providers.llm_clients import grok_generate
 
 
 def test_grok_generate_uses_xai_base_url(monkeypatch):

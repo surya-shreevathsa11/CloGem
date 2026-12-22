@@ -1,7 +1,7 @@
 import subprocess
 from pathlib import Path
 
-from clogem.workspace import is_plausible_project_root
+from clogem.safety.workspace import is_plausible_project_root
 
 
 def _git_init(p: Path):

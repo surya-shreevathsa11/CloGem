@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from clogem.artifacts import (
+from clogem.integrations.artifacts import (
     extract_code,
     extract_files,
     extract_unified_diff,

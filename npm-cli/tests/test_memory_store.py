@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from clogem.memory import MemoryStore
+from clogem.state.memory import MemoryStore
 
 
 def test_memory_store_save_and_load_roundtrip(tmp_path):

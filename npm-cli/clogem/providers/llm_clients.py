@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Awaitable, Callable, Optional
 
-from clogem.logging_utils import get_logger
+from clogem.core.logging_utils import get_logger
 
 logger = get_logger(__name__)
 
