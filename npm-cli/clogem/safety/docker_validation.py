@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from typing import Mapping
+from typing import List, Mapping, Optional
 
 
 @dataclass(frozen=True)
@@ -92,3 +93,66 @@ def plan_docker_dependency_install(
 
     return DockerInstallPlan(image_family=normalized, commands=commands)
 
+
+def _limit(env_name: str, default: str) -> str:
+    return (os.environ.get(env_name) or "").strip() or default
+
+
+def docker_run_argv(
+    *,
+    image: str,
+    tokens: List[str],
+    sandbox_root: str,
+    phase: str = "run",
+    uid_gid: Optional[str] = None,
+    network: bool = False,
+) -> List[str]:
+    """Build the `docker run` command for one validation step.
+
+    Two phases:
+    - ``install``: dependency installation. Needs network and keeps the image's default
+      user (it may install global tools), but gets no extra privileges and has resource limits.
+    - ``run``: tests, lint and typecheck of code a model just wrote. No network (unless
+      ``network=True``), the invoking user's uid/gid, no capabilities, a read-only root
+      filesystem with a writable /tmp, and resource limits.
+
+    The host environment is never forwarded: the only variable set is HOME=/tmp.
+    """
+    if phase not in ("install", "run"):
+        raise ValueError(f"unknown docker phase: {phase!r}")
+    argv: List[str] = [
+        "docker",
+        "run",
+        "--rm",
+        "--security-opt",
+        "no-new-privileges",
+        "--memory",
+        _limit("CLOGEM_DOCKER_MEMORY", "2g"),
+        "--cpus",
+        _limit("CLOGEM_DOCKER_CPUS", "2"),
+        "--pids-limit",
+        _limit("CLOGEM_DOCKER_PIDS", "512"),
+    ]
+    if phase == "run":
+        if not network:
+            argv += ["--network", "none"]
+        if uid_gid:
+            argv += ["--user", uid_gid]
+        argv += [
+            "--cap-drop",
+            "ALL",
+            "--read-only",
+            "--tmpfs",
+            "/tmp:rw,exec,nosuid,size=512m",
+        ]
+    argv += [
+        "-e",
+        "HOME=/tmp",
+        "-v",
+        f"{os.path.abspath(sandbox_root)}:/repo",
+        "-w",
+        "/repo",
+        image,
+        *tokens,
+    ]
+    return argv

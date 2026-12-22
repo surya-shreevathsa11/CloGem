@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from clogem.safety.child_env import local_command_env
+
 import hashlib
 import json
 import os
@@ -407,6 +409,7 @@ class SymbolIndex:
                 input="\n".join(rels) + "\n",
                 capture_output=True,
                 text=True,
+                env=local_command_env(),
             )
             if proc.returncode != 0:
                 first = ((proc.stderr or "").strip().splitlines() or [""])[0][:200]

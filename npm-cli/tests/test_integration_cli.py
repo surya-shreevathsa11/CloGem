@@ -16,10 +16,16 @@ def _write_fake_clis(bin_dir: Path) -> None:
     codex_py.write_text(
         "\n".join(
             [
-                "import sys",
+                "import sys, os, json",
                 "args = sys.argv[1:]",
-                # codex exec ... prompt is the last arg
-                "prompt = args[-1] if args else ''",
+                "_log = os.environ.get('CLOGEM_FAKE_ARGV_LOG')",
+                "if _log:",
+                "    open(_log, 'a').write(json.dumps(['codex'] + args) + '\\n')",
+                "_elog = os.environ.get('CLOGEM_FAKE_ENV_LOG')",
+                "if _elog:",
+                "    open(_elog, 'a').write(json.dumps(['codex', sorted(k for k in os.environ if k.upper().endswith(('_KEY', '_TOKEN', '_SECRET', '_PASSWORD')) or k.upper().startswith('AWS_') or k == 'GEMINI_CLI_TRUST_WORKSPACE')]) + '\\n')",
+                # codex exec ... prompt is read from stdin when the last arg is '-', else the last arg
+                "prompt = sys.stdin.read() if (args and args[-1] == '-') else (args[-1] if args else '')",
                 "if 'You update long-lived session memory' in prompt:",
                 "    print('NONE')",
                 "elif 'reviewing a draft PDF document body' in prompt:",
@@ -43,13 +49,22 @@ def _write_fake_clis(bin_dir: Path) -> None:
     gemini_py.write_text(
         "\n".join(
             [
-                "import sys",
+                "import sys, os, json",
                 "args = sys.argv[1:]",
+                "_log = os.environ.get('CLOGEM_FAKE_ARGV_LOG')",
+                "if _log:",
+                "    open(_log, 'a').write(json.dumps(['gemini'] + args) + '\\n')",
+                "_elog = os.environ.get('CLOGEM_FAKE_ENV_LOG')",
+                "if _elog:",
+                "    open(_elog, 'a').write(json.dumps(['gemini', sorted(k for k in os.environ if k.upper().endswith(('_KEY', '_TOKEN', '_SECRET', '_PASSWORD')) or k.upper().startswith('AWS_') or k == 'GEMINI_CLI_TRUST_WORKSPACE')]) + '\\n')",
+                # gemini appends the -p text to whatever arrives on stdin
                 "prompt = ''",
                 "if '-p' in args:",
                 "    i = args.index('-p')",
                 "    if i + 1 < len(args):",
                 "        prompt = args[i + 1]",
+                "if not sys.stdin.isatty():",
+                "    prompt = sys.stdin.read() + '\\n' + prompt",
                 "if 'plain text suitable for ReportLab' in prompt or 'PDF document' in prompt or 'drafting the body of a plain-text PDF' in prompt:",
                 "    print('Hello PDF\\n\\nSecond paragraph of the PDF.')",
                 "elif 'reviewing a draft PDF document body' in prompt:",

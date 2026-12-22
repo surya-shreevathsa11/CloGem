@@ -109,3 +109,27 @@ def test_safe_source_file_ok_when_root_itself_is_reached_via_symlink(tmp_path):
     (real / "src" / "a.py").write_text("x\n")
     (tmp_path / "alias").symlink_to(real)
     assert is_safe_source_file(str(tmp_path / "alias" / "src" / "a.py"), str(tmp_path / "alias"))
+
+
+# ---- files that must not be copied into the validation sandbox ----
+import pytest as _pytest
+
+from clogem.context.sensitive_paths import is_sandbox_secret
+
+
+@_pytest.mark.parametrize(
+    "rel",
+    [".env", ".env.local", ".env.production", "config/.env", "keys/id_rsa", "deploy.pem", "tls/server.key",
+     "credentials.json", ".npmrc", ".ssh/config", ".aws/credentials", "infra/terraform.tfstate"],
+)
+def test_secret_files_are_excluded_from_the_sandbox(rel):
+    assert is_sandbox_secret(rel)
+
+
+@_pytest.mark.parametrize(
+    "rel",
+    [".env.example", ".env.sample", ".env.template", ".env.dist", "app/.env.example", "src/app.py",
+     "package.json", "tests/test_x.py", "secrets_helper.py", "README.md"],
+)
+def test_templates_and_source_are_kept_in_the_sandbox(rel):
+    assert not is_sandbox_secret(rel)
